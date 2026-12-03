@@ -34,7 +34,7 @@ const VALID_ANOMALY_KEYS = new Set<AnomalyModifierKey>([
 ]);
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   if (!user) {
     throw new Error('Sign in required for AI generation.');
   }

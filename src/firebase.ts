@@ -1,14 +1,31 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { FirebaseApp, initializeApp } from 'firebase/app';
+import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { IS_PORTAL_BUILD } from './services/portalSdk';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export let db: Firestore | null = null;
+export let auth: Auth | null = null;
+export let googleProvider: GoogleAuthProvider | null = null;
+
+if (!IS_PORTAL_BUILD) {
+  try {
+    const app: FirebaseApp = initializeApp(firebaseConfig);
+    db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    auth = getAuth(app);
+    googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: 'select_account' });
+  } catch (error) {
+    console.error('Firebase initialization failed; running in local fallback mode:', error);
+  }
+}
+
+export function getFirestoreDb(): Firestore {
+  if (!db) {
+    throw new Error('Cloud Vault is unavailable in this environment.');
+  }
+  return db;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -42,12 +59,12 @@ export function handleFirestoreError(
     const errInfo: FirestoreErrorInfo = {
       error: errorMessage,
       authInfo: {
-        userId: auth.currentUser?.uid,
-        emailVerified: auth.currentUser?.emailVerified,
-        isAnonymous: auth.currentUser?.isAnonymous,
-        tenantId: auth.currentUser?.tenantId,
+        userId: auth?.currentUser?.uid,
+        emailVerified: auth?.currentUser?.emailVerified,
+        isAnonymous: auth?.currentUser?.isAnonymous,
+        tenantId: auth?.currentUser?.tenantId,
         providerIds:
-          auth.currentUser?.providerData?.map((provider) => provider.providerId) || [],
+          auth?.currentUser?.providerData?.map((provider) => provider.providerId) || [],
       },
       operationType,
       path,
@@ -92,6 +109,7 @@ export function formatFirestoreErrorForUi(error: unknown, fallback: string): str
 }
 
 async function testConnection() {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -101,6 +119,6 @@ async function testConnection() {
   }
 }
 
-if (!IS_PORTAL_BUILD) {
+if (!IS_PORTAL_BUILD && db) {
   testConnection();
 }

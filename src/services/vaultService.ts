@@ -13,7 +13,7 @@ import {
   Unsubscribe,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { getFirestoreDb, handleFirestoreError, OperationType } from '../firebase';
 import { createRelicFromRarity } from '../game/catalog';
 import {
   calculateDismantleDust,
@@ -296,6 +296,7 @@ export function buildShowcaseSnapshot(relic: RelicItem): ShowcaseRelicSnapshot {
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
+  const db = getFirestoreDb();
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const leaderboardRef = doc(db, 'leaderboard', user.uid);
@@ -464,6 +465,7 @@ export function subscribeUserProfile(
   onData: (profile: UserProfile | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = `users/${uid}`;
   return onSnapshot(
     doc(db, 'users', uid),
@@ -489,6 +491,7 @@ export function subscribeUserRelics(
   onData: (relics: RelicItem[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = 'relics';
   const q = query(collection(db, 'relics'), where('ownerId', '==', uid));
   return onSnapshot(
@@ -513,6 +516,7 @@ export function subscribeActiveListings(
   onData: (listings: MarketListing[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = 'listings';
   const q = query(collection(db, 'listings'), where('status', '==', 'active'), limit(100));
   return onSnapshot(
@@ -538,6 +542,7 @@ export function subscribeUserTrades(
   onData: (trades: TradeReceipt[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = 'trades';
   let sellerTrades: TradeReceipt[] = [];
   let buyerTrades: TradeReceipt[] = [];
@@ -591,6 +596,7 @@ export function subscribeLeaderboard(
   onData: (entries: LeaderboardEntry[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = 'leaderboard';
   const q = query(
     collection(db, 'leaderboard'),
@@ -629,6 +635,7 @@ export function subscribeDailyRuns(
   onData: (entries: DailyRunEntry[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const db = getFirestoreDb();
   const path = 'dailyRuns';
   // Filter dailyDate server-side using single-field index (no custom composite index required)
   // and sort scores client-side.
@@ -660,6 +667,7 @@ export function subscribeDailyRuns(
 }
 
 export async function fetchPublicPlayerProfile(uid: string): Promise<PublicPlayerProfile | null> {
+  const db = getFirestoreDb();
   const path = `profiles/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'profiles', uid));
@@ -698,6 +706,7 @@ export async function updateLoadoutOrName(
     throw new Error('Invalid player identifier.');
   }
 
+  const db = getFirestoreDb();
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
   const leaderboardRef = doc(db, 'leaderboard', uid);
@@ -807,6 +816,7 @@ export async function updateLoadoutOrName(
 }
 
 export async function claimRunRewards(uid: string, summary: RunSummary): Promise<void> {
+  const db = getFirestoreDb();
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
   const leaderboardRef = doc(db, 'leaderboard', uid);
@@ -1030,6 +1040,7 @@ export async function createMarketListing(
   }
   const marketFee = calculateMarketFee(safePrice);
   const sellerPayout = calculateSellerPayout(safePrice);
+  const db = getFirestoreDb();
   const listingId = generateSafeId('lst');
   const listingRef = doc(db, 'listings', listingId);
   const relicRef = doc(db, 'relics', relic.id);
@@ -1095,6 +1106,7 @@ export async function createMarketListing(
 }
 
 export async function cancelMarketListing(uid: string, listing: MarketListing): Promise<void> {
+  const db = getFirestoreDb();
   const listingRef = doc(db, 'listings', listing.id);
   const relicRef = doc(db, 'relics', listing.relicId);
 
@@ -1127,6 +1139,7 @@ export async function purchaseMarketListing(
   buyerName: string,
   listing: MarketListing
 ): Promise<void> {
+  const db = getFirestoreDb();
   const buyerRef = doc(db, 'users', buyerUid);
   const listingRef = doc(db, 'listings', listing.id);
   const relicRef = doc(db, 'relics', listing.relicId);
@@ -1201,6 +1214,7 @@ export async function purchaseMarketListing(
 }
 
 export async function claimSellerPayout(sellerUid: string, trade: TradeReceipt): Promise<void> {
+  const db = getFirestoreDb();
   const userRef = doc(db, 'users', sellerUid);
   const tradeRef = doc(db, 'trades', trade.id);
 
@@ -1256,6 +1270,7 @@ export async function fuseRelicsTransaction(
     }
   }
 
+  const db = getFirestoreDb();
   const userRef = doc(db, 'users', uid);
   const publicProfileRef = doc(db, 'profiles', uid);
   const newRelicRef = result.forgedRelic ? doc(db, 'relics', result.forgedRelic.id) : null;
@@ -1396,6 +1411,7 @@ export async function dismantleRelicTransaction(
   if (!isValidEntityId(relic.id)) {
     throw new Error('Invalid relic identifier.');
   }
+  const db = getFirestoreDb();
   const userRef = doc(db, 'users', uid);
   const relicRef = doc(db, 'relics', relic.id);
   const publicProfileRef = doc(db, 'profiles', uid);

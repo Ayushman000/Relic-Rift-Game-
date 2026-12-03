@@ -422,9 +422,9 @@ function AppContent() {
   const handleRunEndRef = useRef(handleRunEnd);
   handleRunEndRef.current = handleRunEnd;
 
-  // Auth listener (skipped in standalone portal builds)
+  // Auth listener (skipped in standalone portal builds or when Firebase is unavailable)
   useEffect(() => {
-    if (IS_PORTAL_BUILD) {
+    if (IS_PORTAL_BUILD || !auth) {
       setAuthLoading(false);
       return;
     }
@@ -637,7 +637,7 @@ function AppContent() {
   };
 
   const handleSignIn = async () => {
-    if (IS_PORTAL_BUILD) return;
+    if (IS_PORTAL_BUILD || !auth || !googleProvider) return;
     try {
       await signInWithPopup(auth, googleProvider);
     } catch {
@@ -646,6 +646,7 @@ function AppContent() {
   };
 
   const handleSignOut = async () => {
+    if (!auth) return;
     await signOut(auth);
   };
 
@@ -1065,7 +1066,7 @@ function AppContent() {
 
   return (
     <div
-      className="relative w-screen h-screen overflow-hidden bg-[#0B0F17] text-slate-100"
+      className="relative w-screen h-screen h-[100dvh] overflow-hidden bg-[#0B0F17] text-slate-100"
       data-state={phase}
     >
       {/* Full-Viewport Live Arcade Canvas */}
