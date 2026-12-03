@@ -1,0 +1,681 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidRarity(r) {
+      return r is string && r in ['common', 'rare', 'epic', 'legendary', 'mythic', 'corrupted'];
+    }
+
+    function isValidAffinity(a) {
+      return a is string && a in ['solar', 'void', 'cyber', 'glitch'];
+    }
+
+    function isValidPerkType(p) {
+      return p is string && p in ['fireRate', 'moveSpeed', 'maxHp', 'magnet', 'critChance', 'dashCooldown'];
+    }
+
+    function isValidRelicStatsForRarity(rarity, perkValue, powerRating) {
+      return (rarity == 'common' && perkValue >= 1 && perkValue <= 12 && powerRating >= 10 && powerRating <= 150)
+        || (rarity == 'rare' && perkValue >= 1 && perkValue <= 20 && powerRating >= 100 && powerRating <= 300)
+        || (rarity == 'epic' && perkValue >= 1 && perkValue <= 30 && powerRating >= 220 && powerRating <= 500)
+        || (rarity == 'legendary' && perkValue >= 1 && perkValue <= 45 && powerRating >= 400 && powerRating <= 750)
+        || (rarity == 'mythic' && perkValue >= 1 && perkValue <= 60 && powerRating >= 620 && powerRating <= 920)
+        || (rarity == 'corrupted' && perkValue >= 1 && perkValue <= 75 && powerRating >= 680 && powerRating <= 999);
+    }
+
+    function isValidMarketFee(price, fee) {
+      return (price < 20 && fee == 1) || (price >= 20 && fee == int(price / 20));
+    }
+
+    function isValidRelicIdListMax3(arr) {
+      return arr is list
+        && arr.size() <= 3
+        && (arr.size() < 1 || (arr[0] is string && isValidId(arr[0])))
+        && (arr.size() < 2 || (arr[1] is string && isValidId(arr[1])))
+        && (arr.size() < 3 || (arr[2] is string && isValidId(arr[2])));
+    }
+
+    function isValidShowcaseRelicMap(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'rarity', 'affinity', 'perkType', 'perkValue', 'powerRating', 'serialNumber', 'lore', 'activeEffect', 'curse'])
+        && item.keys().hasOnly(['id', 'name', 'rarity', 'affinity', 'perkType', 'perkValue', 'powerRating', 'serialNumber', 'lore', 'activeEffect', 'curse'])
+        && isValidId(item.id)
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 48
+        && isValidRarity(item.rarity)
+        && isValidAffinity(item.affinity)
+        && isValidPerkType(item.perkType)
+        && item.perkValue is int
+        && item.powerRating is int
+        && isValidRelicStatsForRarity(item.rarity, item.perkValue, item.powerRating)
+        && item.serialNumber is int && item.serialNumber >= 1 && item.serialNumber <= 999999
+        && item.lore is string && item.lore.size() <= 220
+        && item.activeEffect is string && item.activeEffect.size() <= 140
+        && item.curse is string && item.curse.size() <= 140;
+    }
+
+    function isValidShowcaseList(arr) {
+      return arr is list
+        && arr.size() <= 3
+        && (arr.size() < 1 || isValidShowcaseRelicMap(arr[0]))
+        && (arr.size() < 2 || isValidShowcaseRelicMap(arr[1]))
+        && (arr.size() < 3 || isValidShowcaseRelicMap(arr[2]));
+    }
+
+    function listingMatchesRelic(listing, relic) {
+      return listing.relicName == relic.name
+        && listing.templateId == relic.templateId
+        && listing.rarity == relic.rarity
+        && listing.perkType == relic.perkType
+        && listing.perkValue == relic.perkValue
+        && listing.powerRating == relic.powerRating
+        && listing.serialNumber == relic.serialNumber;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Pillar 2: Anti-Update-Gap)
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'shards', 'bestScore', 'bestWave',
+          'totalRuns', 'totalExtractions', 'equippedRelicIds',
+          'lastClaimedTradeId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'shards', 'craftingDust', 'bestScore', 'bestWave',
+          'totalRuns', 'totalExtractions', 'equippedRelicIds', 'showcaseRelicIds',
+          'lastClaimedTradeId', 'lastDailyDate', 'maxUnlockedLevel', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.shards is int && data.shards >= 0 && data.shards <= 10000000
+        && (!('craftingDust' in data) || (data.craftingDust is int && data.craftingDust >= 0 && data.craftingDust <= 1000000))
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000
+        && data.bestWave is int && data.bestWave >= 0 && data.bestWave <= 2000
+        && data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 1000000
+        && data.totalExtractions is int && data.totalExtractions >= 0 && data.totalExtractions <= 1000000
+        && isValidRelicIdListMax3(data.equippedRelicIds)
+        && (!('showcaseRelicIds' in data) || isValidRelicIdListMax3(data.showcaseRelicIds))
+        && data.lastClaimedTradeId is string
+        && data.lastClaimedTradeId.size() <= 128
+        && (data.lastClaimedTradeId == '' || isValidId(data.lastClaimedTradeId))
+        && (!('lastDailyDate' in data) || (data.lastDailyDate is string && data.lastDailyDate.size() <= 16 && (data.lastDailyDate == '' || isValidDateStr(data.lastDailyDate))))
+        && (!('maxUnlockedLevel' in data) || (data.maxUnlockedLevel is int && data.maxUnlockedLevel >= 1 && data.maxUnlockedLevel <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboard(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'bestScore', 'bestWave', 'totalExtractions', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'bestScore', 'bestWave', 'totalExtractions', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000
+        && data.bestWave is int && data.bestWave >= 0 && data.bestWave <= 2000
+        && data.totalExtractions is int && data.totalExtractions >= 0 && data.totalExtractions <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'bestScore', 'bestWave', 'totalExtractions', 'showcaseRelics', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'bestScore', 'bestWave', 'totalExtractions', 'showcaseRelics', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000
+        && data.bestWave is int && data.bestWave >= 0 && data.bestWave <= 2000
+        && data.totalExtractions is int && data.totalExtractions >= 0 && data.totalExtractions <= 1000000
+        && isValidShowcaseList(data.showcaseRelics)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyRun(data) {
+      return data.keys().hasAll([
+          'id', 'dailyDate', 'seedCode', 'uid', 'displayName',
+          'score', 'wave', 'zoneDepth', 'durationSec', 'outcome', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'dailyDate', 'seedCode', 'uid', 'displayName',
+          'score', 'wave', 'zoneDepth', 'durationSec', 'outcome', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidDateStr(data.dailyDate)
+        && data.seedCode is string && data.seedCode.size() >= 4 && data.seedCode.size() <= 24
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.score is int && data.score >= 0 && data.score <= 100000000
+        && data.wave is int && data.wave >= 1 && data.wave <= 2000
+        && data.zoneDepth is int && data.zoneDepth >= 1 && data.zoneDepth <= 200
+        && data.durationSec is int && data.durationSec >= 1 && data.durationSec <= 86400
+        && data.outcome is string && data.outcome in ['extracted', 'defeated']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRelic(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'templateId', 'name', 'rarity', 'perkType',
+          'perkValue', 'powerRating', 'serialNumber', 'origin',
+          'listed', 'listingId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'templateId', 'name', 'rarity', 'affinity', 'perkType',
+          'perkValue', 'powerRating', 'serialNumber', 'origin',
+          'lore', 'activeEffect', 'activeEffectType', 'curse', 'curseType',
+          'listed', 'listingId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 && data.templateId.matches('^[a-z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && isValidRarity(data.rarity)
+        && (!('affinity' in data) || isValidAffinity(data.affinity))
+        && isValidPerkType(data.perkType)
+        && data.perkValue is int
+        && data.powerRating is int
+        && isValidRelicStatsForRarity(data.rarity, data.perkValue, data.powerRating)
+        && data.serialNumber is int && data.serialNumber >= 1 && data.serialNumber <= 999999
+        && data.origin is string && data.origin in ['drop', 'forge', 'starter', 'guardian', 'daily']
+        && (!('lore' in data) || (data.lore is string && data.lore.size() <= 220))
+        && (!('activeEffect' in data) || (data.activeEffect is string && data.activeEffect.size() <= 140))
+        && (!('activeEffectType' in data) || (data.activeEffectType is string && data.activeEffectType.size() <= 32))
+        && (!('curse' in data) || (data.curse is string && data.curse.size() <= 140))
+        && (!('curseType' in data) || (data.curseType is string && data.curseType.size() <= 32))
+        && data.listed is bool
+        && data.listingId is string
+        && data.listingId.size() <= 128
+        && ((data.listed == false && data.listingId == '') || (data.listed == true && isValidId(data.listingId)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll([
+          'id', 'relicId', 'sellerId', 'sellerName', 'relicName', 'templateId',
+          'rarity', 'perkType', 'perkValue', 'powerRating', 'serialNumber',
+          'price', 'marketFee', 'sellerPayout', 'status', 'buyerId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'relicId', 'sellerId', 'sellerName', 'relicName', 'templateId',
+          'rarity', 'affinity', 'perkType', 'perkValue', 'powerRating', 'serialNumber',
+          'lore', 'activeEffect', 'curse',
+          'price', 'marketFee', 'sellerPayout', 'status', 'buyerId',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.relicId)
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 32
+        && data.relicName is string && data.relicName.size() >= 1 && data.relicName.size() <= 48
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 && data.templateId.matches('^[a-z0-9_\\-]+$')
+        && isValidRarity(data.rarity)
+        && (!('affinity' in data) || isValidAffinity(data.affinity))
+        && isValidPerkType(data.perkType)
+        && data.perkValue is int
+        && data.powerRating is int
+        && isValidRelicStatsForRarity(data.rarity, data.perkValue, data.powerRating)
+        && data.serialNumber is int && data.serialNumber >= 1 && data.serialNumber <= 999999
+        && (!('lore' in data) || (data.lore is string && data.lore.size() <= 220))
+        && (!('activeEffect' in data) || (data.activeEffect is string && data.activeEffect.size() <= 140))
+        && (!('curse' in data) || (data.curse is string && data.curse.size() <= 140))
+        && data.price is int && data.price >= 10 && data.price <= 1000000
+        && data.marketFee is int && isValidMarketFee(data.price, data.marketFee)
+        && data.sellerPayout is int && data.sellerPayout == data.price - data.marketFee
+        && data.status is string && data.status in ['active', 'sold', 'cancelled']
+        && data.buyerId is string
+        && data.buyerId.size() <= 128
+        && ((data.status == 'sold' && isValidId(data.buyerId)) || (data.status != 'sold' && data.buyerId == ''))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrade(data) {
+      return data.keys().hasAll([
+          'id', 'listingId', 'relicId', 'relicName', 'rarity',
+          'sellerId', 'sellerName', 'buyerId', 'buyerName',
+          'price', 'marketFee', 'sellerPayout', 'payoutClaimed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'listingId', 'relicId', 'relicName', 'rarity',
+          'sellerId', 'sellerName', 'buyerId', 'buyerName',
+          'price', 'marketFee', 'sellerPayout', 'payoutClaimed',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.listingId)
+        && isValidId(data.relicId)
+        && data.relicName is string && data.relicName.size() >= 1 && data.relicName.size() <= 48
+        && isValidRarity(data.rarity)
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 32
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 32
+        && data.price is int && data.price >= 10 && data.price <= 1000000
+        && data.marketFee is int && isValidMarketFee(data.price, data.marketFee)
+        && data.sellerPayout is int && data.sellerPayout == data.price - data.marketFee
+        && data.payoutClaimed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection 1: /users/{userId} — Private Player Account & Shard Ledger
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow delete: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().shards == 250
+        && (!('craftingDust' in incoming()) || incoming().craftingDust == 40)
+        && incoming().bestScore == 0
+        && incoming().bestWave == 0
+        && incoming().totalRuns == 0
+        && incoming().totalExtractions == 0
+        && incoming().equippedRelicIds.size() == 0
+        && (!('showcaseRelicIds' in incoming()) || incoming().showcaseRelicIds.size() == 0)
+        && incoming().lastClaimedTradeId == ''
+        && (!('lastDailyDate' in incoming()) || incoming().lastDailyDate == '')
+        && (!('maxUnlockedLevel' in incoming()) || incoming().maxUnlockedLevel == 1)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Update display name, equipped loadout (max 3), or showcase pins (max 3)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'equippedRelicIds', 'showcaseRelicIds', 'updatedAt'])
+          )
+          ||
+          // Action 2: Claim arena run rewards (bounded delta anti-cheat cap + optional daily stamp + campaign level unlock)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'bestScore', 'bestWave', 'totalRuns', 'totalExtractions', 'lastDailyDate', 'maxUnlockedLevel', 'updatedAt'])
+            && incoming().shards >= existing().shards
+            && incoming().shards <= existing().shards + 2500
+            && incoming().bestScore >= existing().bestScore
+            && incoming().bestWave >= existing().bestWave
+            && incoming().totalRuns == existing().totalRuns + 1
+            && incoming().totalExtractions >= existing().totalExtractions
+            && incoming().totalExtractions <= existing().totalExtractions + 1
+            && (
+              !('maxUnlockedLevel' in incoming())
+              || (
+                (!('maxUnlockedLevel' in existing()) && incoming().maxUnlockedLevel >= 1 && incoming().maxUnlockedLevel <= 11)
+                || ('maxUnlockedLevel' in existing() && incoming().maxUnlockedLevel >= existing().maxUnlockedLevel && incoming().maxUnlockedLevel <= existing().maxUnlockedLevel + 10)
+              )
+            )
+          )
+          ||
+          // Action 3: Spend shards and/or craftingDust (Forge Fusion, Overclocked Catalyst, or Market Buy)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'craftingDust', 'updatedAt'])
+            && incoming().shards <= existing().shards
+            && (
+              !('craftingDust' in incoming())
+              || (
+                (!('craftingDust' in existing()) && incoming().craftingDust <= 280)
+                || ('craftingDust' in existing() && incoming().craftingDust <= existing().craftingDust + 240)
+              )
+            )
+            && (
+              incoming().shards < existing().shards
+              || ('craftingDust' in incoming() && (!('craftingDust' in existing()) || incoming().craftingDust != existing().craftingDust))
+            )
+          )
+          ||
+          // Action 4: Claim seller escrow payout from a completed trade atomically
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'lastClaimedTradeId', 'updatedAt'])
+            && isValidId(incoming().lastClaimedTradeId)
+            && incoming().lastClaimedTradeId != existing().lastClaimedTradeId
+            && get(/databases/$(database)/documents/trades/$(incoming().lastClaimedTradeId)).data.sellerId == request.auth.uid
+            && get(/databases/$(database)/documents/trades/$(incoming().lastClaimedTradeId)).data.payoutClaimed == false
+            && getAfter(/databases/$(database)/documents/trades/$(incoming().lastClaimedTradeId)).data.payoutClaimed == true
+            && incoming().shards == existing().shards + get(/databases/$(database)/documents/trades/$(incoming().lastClaimedTradeId)).data.sellerPayout
+          )
+          ||
+          // Action 5: One-time schema migration for pre-expansion accounts adding craftingDust/showcaseRelicIds/lastDailyDate
+          (
+            !('craftingDust' in existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['craftingDust', 'showcaseRelicIds', 'lastDailyDate', 'updatedAt'])
+            && incoming().craftingDust == 40
+            && incoming().showcaseRelicIds.size() == 0
+            && incoming().lastDailyDate == ''
+          )
+        );
+    }
+
+    // =========================================================================
+    // Collection 2: /leaderboard/{userId} — Public PII-Free All-Time Rankings
+    // =========================================================================
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource == null || existing().bestScore >= 0);
+      allow list: if isSignedIn() && resource.data.bestScore >= 0;
+      allow delete: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboard(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboard(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestScore', 'bestWave', 'totalExtractions', 'updatedAt'])
+        && incoming().bestScore >= existing().bestScore
+        && incoming().bestWave >= existing().bestWave
+        && incoming().totalExtractions >= existing().totalExtractions;
+    }
+
+    // =========================================================================
+    // Collection 3: /profiles/{userId} — Public PII-Free Trophy Room Showcase
+    // =========================================================================
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource == null || existing().uid == userId);
+      allow list: if isSignedIn() && resource.data.bestScore >= 0;
+      allow delete: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestScore', 'bestWave', 'totalExtractions', 'showcaseRelics', 'updatedAt']);
+    }
+
+    // =========================================================================
+    // Collection 4: /dailyRuns/{runId} — Immutable Daily Seeded Challenge Board
+    // =========================================================================
+    match /dailyRuns/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (resource == null || existing().score >= 0);
+      allow list: if isSignedIn() && resource.data.score >= 0;
+      allow update: if false;
+      allow delete: if false;
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(runId)
+        && isValidDailyRun(incoming())
+        && incoming().id == runId
+        && runId == incoming().dailyDate + '_' + request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // =========================================================================
+    // Collection 5: /relics/{relicId} — Unique Collectible Relics
+    // =========================================================================
+    match /relics/{relicId} {
+      allow get: if isSignedIn()
+        && isValidId(relicId)
+        && (resource == null || existing().ownerId == request.auth.uid || existing().listed == true);
+
+      // Pillar 8: Strict query enforcer for player inventory lists
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(relicId)
+        && isValidRelic(incoming())
+        && incoming().id == relicId
+        && incoming().ownerId == request.auth.uid
+        && incoming().listed == false
+        && incoming().listingId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(relicId)
+        && isValidRelic(incoming())
+        && incoming().id == existing().id
+        && incoming().templateId == existing().templateId
+        && incoming().name == existing().name
+        && incoming().rarity == existing().rarity
+        && incoming().perkType == existing().perkType
+        && incoming().perkValue == existing().perkValue
+        && incoming().powerRating == existing().powerRating
+        && incoming().serialNumber == existing().serialNumber
+        && incoming().origin == existing().origin
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Owner lists relic on marketplace (atomic lock with listing creation)
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && existing().listed == false
+            && incoming().listed == true
+            && isValidId(incoming().listingId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['listed', 'listingId', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/listings/$(incoming().listingId))
+          )
+          ||
+          // Action B: Owner cancels marketplace listing (atomic unlock)
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && existing().listed == true
+            && isValidId(existing().listingId)
+            && incoming().listed == false
+            && incoming().listingId == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['listed', 'listingId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data.status == 'cancelled'
+          )
+          ||
+          // Action C: Buyer receives ownership atomically upon verified purchase
+          (
+            existing().ownerId != request.auth.uid
+            && existing().listed == true
+            && isValidId(existing().listingId)
+            && incoming().ownerId == request.auth.uid
+            && incoming().listed == false
+            && incoming().listingId == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'listed', 'listingId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data.status == 'sold'
+            && getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data.buyerId == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/trades/$(existing().listingId))
+          )
+        );
+
+      // Owner may consume unlisted relics in Forge Fusion
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(relicId)
+        && existing().ownerId == request.auth.uid
+        && existing().listed == false;
+    }
+
+    // =========================================================================
+    // Collection 6: /listings/{listingId} — Player-to-Player Marketplace
+    // =========================================================================
+    match /listings/{listingId} {
+      allow get: if isSignedIn()
+        && isValidId(listingId)
+        && (resource == null || existing().status == 'active' || existing().sellerId == request.auth.uid || existing().buyerId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (resource.data.status == 'active' || resource.data.sellerId == request.auth.uid || resource.data.buyerId == request.auth.uid);
+
+      allow delete: if false;
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().id == listingId
+        && incoming().sellerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().buyerId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/relics/$(incoming().relicId)).data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/relics/$(incoming().relicId)).data.listed == false
+        && listingMatchesRelic(incoming(), get(/databases/$(database)/documents/relics/$(incoming().relicId)).data)
+        && getAfter(/databases/$(database)/documents/relics/$(incoming().relicId)).data.listed == true
+        && getAfter(/databases/$(database)/documents/relics/$(incoming().relicId)).data.listingId == listingId;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && existing().status == 'active'
+        && incoming().id == existing().id
+        && incoming().relicId == existing().relicId
+        && incoming().sellerId == existing().sellerId
+        && incoming().sellerName == existing().sellerName
+        && incoming().relicName == existing().relicName
+        && incoming().templateId == existing().templateId
+        && incoming().rarity == existing().rarity
+        && incoming().perkType == existing().perkType
+        && incoming().perkValue == existing().perkValue
+        && incoming().powerRating == existing().powerRating
+        && incoming().serialNumber == existing().serialNumber
+        && incoming().price == existing().price
+        && incoming().marketFee == existing().marketFee
+        && incoming().sellerPayout == existing().sellerPayout
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Seller cancels active listing
+          (
+            existing().sellerId == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().buyerId == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/relics/$(existing().relicId)).data.listed == false
+          )
+          ||
+          // Action B: Buyer purchases active listing atomically
+          (
+            existing().sellerId != request.auth.uid
+            && incoming().status == 'sold'
+            && incoming().buyerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/relics/$(existing().relicId)).data.ownerId == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/trades/$(listingId))
+          )
+        );
+    }
+
+    // =========================================================================
+    // Collection 7: /trades/{tradeId} — Atomic Escrow Trade Receipts
+    // =========================================================================
+    match /trades/{tradeId} {
+      allow get: if isSignedIn()
+        && isValidId(tradeId)
+        && (resource == null || existing().sellerId == request.auth.uid || existing().buyerId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (resource.data.sellerId == request.auth.uid || resource.data.buyerId == request.auth.uid);
+
+      allow delete: if false;
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && incoming().id == tradeId
+        && incoming().listingId == tradeId
+        && incoming().buyerId == request.auth.uid
+        && incoming().sellerId != request.auth.uid
+        && incoming().payoutClaimed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.status == 'active'
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.sellerId == incoming().sellerId
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.sellerName == incoming().sellerName
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.relicId == incoming().relicId
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.relicName == incoming().relicName
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.rarity == incoming().rarity
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.price == incoming().price
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.marketFee == incoming().marketFee
+        && get(/databases/$(database)/documents/listings/$(tradeId)).data.sellerPayout == incoming().sellerPayout
+        && getAfter(/databases/$(database)/documents/listings/$(tradeId)).data.status == 'sold'
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards - incoming().price;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && existing().payoutClaimed == false
+        && incoming().id == existing().id
+        && incoming().listingId == existing().listingId
+        && incoming().relicId == existing().relicId
+        && incoming().relicName == existing().relicName
+        && incoming().rarity == existing().rarity
+        && incoming().sellerId == existing().sellerId
+        && incoming().sellerName == existing().sellerName
+        && incoming().buyerId == existing().buyerId
+        && incoming().buyerName == existing().buyerName
+        && incoming().price == existing().price
+        && incoming().marketFee == existing().marketFee
+        && incoming().sellerPayout == existing().sellerPayout
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Seller claims exact escrow payout once
+          existing().sellerId == request.auth.uid
+          && incoming().payoutClaimed == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['payoutClaimed', 'updatedAt'])
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards + existing().sellerPayout
+        );
+    }
+  }
+}

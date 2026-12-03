@@ -1,0 +1,579 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player ledger storing shard balance, crafting dust, career statistics, 3-slot equipped relic loadout, 3-slot showcase relic IDs, and daily challenge stamp.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "shards": {
+          "type": "integer"
+        },
+        "craftingDust": {
+          "type": "integer"
+        },
+        "bestScore": {
+          "type": "integer"
+        },
+        "bestWave": {
+          "type": "integer"
+        },
+        "totalRuns": {
+          "type": "integer"
+        },
+        "totalExtractions": {
+          "type": "integer"
+        },
+        "equippedRelicIds": {
+          "type": "array",
+          "description": "Up to 3 relic document IDs equipped for arena runs and affinity set bonuses."
+        },
+        "showcaseRelicIds": {
+          "type": "array",
+          "description": "Up to 3 relic document IDs pinned to the public Player Trophy Room."
+        },
+        "lastClaimedTradeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastDailyDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "maxUnlockedLevel": {
+          "type": "integer",
+          "description": "Highest unlocked campaign level (1..200). Strictly unlocks only after clearing a level."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "shards",
+        "bestScore",
+        "bestWave",
+        "totalRuns",
+        "totalExtractions",
+        "equippedRelicIds",
+        "lastClaimedTradeId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public, PII-free all-time player ranking entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "bestScore": {
+          "type": "integer"
+        },
+        "bestWave": {
+          "type": "integer"
+        },
+        "totalExtractions": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "bestScore",
+        "bestWave",
+        "totalExtractions",
+        "updatedAt"
+      ]
+    },
+    "PublicPlayerProfile": {
+      "title": "PublicPlayerProfile",
+      "description": "Public, PII-free Player Trophy Room showcasing up to 3 pinned relics for marketplace and leaderboard inspection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "bestScore": {
+          "type": "integer"
+        },
+        "bestWave": {
+          "type": "integer"
+        },
+        "totalExtractions": {
+          "type": "integer"
+        },
+        "showcaseRelics": {
+          "type": "array",
+          "description": "Up to 3 showcase relic snapshots with lore, rarity, affinity, and active effect."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "bestScore",
+        "bestWave",
+        "totalExtractions",
+        "showcaseRelics",
+        "updatedAt"
+      ]
+    },
+    "DailyRunEntry": {
+      "title": "DailyRunEntry",
+      "description": "Immutable once-per-day submission for the global Daily Seeded Rift Challenge leaderboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dailyDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "seedCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "score": {
+          "type": "integer"
+        },
+        "wave": {
+          "type": "integer"
+        },
+        "zoneDepth": {
+          "type": "integer"
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["extracted", "defeated"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyDate",
+        "seedCode",
+        "uid",
+        "displayName",
+        "score",
+        "wave",
+        "zoneDepth",
+        "durationSec",
+        "outcome",
+        "createdAt"
+      ]
+    },
+    "RelicItem": {
+      "title": "RelicItem",
+      "description": "Unique digital collectible relic owned by a single player, with elemental affinity, optional procedural Gemini lore/active effect, and optional corruption curse.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["common", "rare", "epic", "legendary", "mythic", "corrupted"]
+        },
+        "affinity": {
+          "type": "string",
+          "enum": ["solar", "void", "cyber", "glitch"]
+        },
+        "perkType": {
+          "type": "string",
+          "enum": ["fireRate", "moveSpeed", "maxHp", "magnet", "critChance", "dashCooldown"]
+        },
+        "perkValue": {
+          "type": "integer"
+        },
+        "powerRating": {
+          "type": "integer"
+        },
+        "serialNumber": {
+          "type": "integer"
+        },
+        "origin": {
+          "type": "string",
+          "enum": ["drop", "forge", "starter", "guardian", "daily"]
+        },
+        "lore": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "activeEffect": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "activeEffectType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "curse": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "curseType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "listed": {
+          "type": "boolean"
+        },
+        "listingId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "templateId",
+        "name",
+        "rarity",
+        "perkType",
+        "perkValue",
+        "powerRating",
+        "serialNumber",
+        "origin",
+        "listed",
+        "listingId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketListing": {
+      "title": "MarketListing",
+      "description": "Player-to-player marketplace listing for a locked RelicItem.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "relicId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "relicName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["common", "rare", "epic", "legendary", "mythic", "corrupted"]
+        },
+        "affinity": {
+          "type": "string",
+          "enum": ["solar", "void", "cyber", "glitch"]
+        },
+        "perkType": {
+          "type": "string",
+          "enum": ["fireRate", "moveSpeed", "maxHp", "magnet", "critChance", "dashCooldown"]
+        },
+        "perkValue": {
+          "type": "integer"
+        },
+        "powerRating": {
+          "type": "integer"
+        },
+        "serialNumber": {
+          "type": "integer"
+        },
+        "lore": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "activeEffect": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "curse": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "price": {
+          "type": "integer"
+        },
+        "marketFee": {
+          "type": "integer"
+        },
+        "sellerPayout": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "sold", "cancelled"]
+        },
+        "buyerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "relicId",
+        "sellerId",
+        "sellerName",
+        "relicName",
+        "templateId",
+        "rarity",
+        "perkType",
+        "perkValue",
+        "powerRating",
+        "serialNumber",
+        "price",
+        "marketFee",
+        "sellerPayout",
+        "status",
+        "buyerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TradeReceipt": {
+      "title": "TradeReceipt",
+      "description": "Immutable escrow receipt created atomically when a listing is purchased.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listingId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "relicId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "relicName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["common", "rare", "epic", "legendary", "mythic", "corrupted"]
+        },
+        "sellerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "buyerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "price": {
+          "type": "integer"
+        },
+        "marketFee": {
+          "type": "integer"
+        },
+        "sellerPayout": {
+          "type": "integer"
+        },
+        "payoutClaimed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "listingId",
+        "relicId",
+        "relicName",
+        "rarity",
+        "sellerId",
+        "sellerName",
+        "buyerId",
+        "buyerName",
+        "price",
+        "marketFee",
+        "sellerPayout",
+        "payoutClaimed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user account ledger, shard balance, crafting dust, equipped relic IDs (max 3), and showcase relic IDs (max 3). Owner-only read/write."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public, PII-free player all-time high scores and extraction totals."
+    },
+    "/profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PublicPlayerProfile"
+      },
+      "description": "Public, PII-free Player Trophy Room showcasing up to 3 pinned relics with custom particle glow metadata."
+    },
+    "/dailyRuns/{runId}": {
+      "schema": {
+        "$ref": "#/entities/DailyRunEntry"
+      },
+      "description": "Immutable once-per-day submissions for the global Daily Seeded Rift Challenge leaderboard."
+    },
+    "/relics/{relicId}": {
+      "schema": {
+        "$ref": "#/entities/RelicItem"
+      },
+      "description": "Unique digital collectible relics with single-owner tracking, affinity/lore metadata, and atomic market transfer guards."
+    },
+    "/listings/{listingId}": {
+      "schema": {
+        "$ref": "#/entities/MarketListing"
+      },
+      "description": "Active and historical player-to-player marketplace listings."
+    },
+    "/trades/{tradeId}": {
+      "schema": {
+        "$ref": "#/entities/TradeReceipt"
+      },
+      "description": "Atomic trade receipts and single-claim seller escrow payouts."
+    }
+  }
+}

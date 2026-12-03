@@ -1,0 +1,8 @@
+{
+  "name": "Remix Relic Rift",
+  "description": "Browser-based arcade looter with collectible digital relics, forge fusion, and a secure player-to-player marketplace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

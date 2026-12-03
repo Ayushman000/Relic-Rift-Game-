@@ -1,0 +1,16 @@
+{
+  "collection": "pixel_fx",
+  "version": "1.0.0",
+  "animations": {
+    "victory": {
+      "src": "/assets/pixel_fx/victory.png",
+      "frameWidth": 32,
+      "frameHeight": 32,
+      "frameCount": 10,
+      "fps": 8,
+      "durationSec": 1.35,
+      "loop": false,
+      "description": "Unique 10-frame pixel-art golden crown, emerald laurel, and radiant starburst victory animation triggered on level completion."
+    }
+  }
+}
