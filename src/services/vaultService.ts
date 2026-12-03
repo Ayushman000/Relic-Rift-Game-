@@ -16,24 +16,115 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { createRelicFromRarity } from '../game/catalog';
 import {
+  calculateDismantleDust,
   calculateMarketFee,
   calculateSellerPayout,
+  calculateShatterDust,
+  canFuseRelics,
   ECONOMY_LIMITS,
   generateSafeId,
+  isValidEntityId,
   sanitizeDisplayName,
 } from '../game/economy';
 import { clampCampaignLevel } from '../game/specialMoves';
 import {
+  ActiveEffectType,
+  CurseType,
   DailyRunEntry,
   LeaderboardEntry,
+  ListingStatus,
   MarketListing,
+  PerkType,
   PublicPlayerProfile,
+  RelicAffinity,
   RelicItem,
+  RelicOrigin,
+  RelicRarity,
+  RunOutcome,
   RunSummary,
   ShowcaseRelicSnapshot,
   TradeReceipt,
   UserProfile,
 } from '../game/types';
+
+const VALID_RARITIES = new Set<RelicRarity>([
+  'common',
+  'rare',
+  'epic',
+  'legendary',
+  'mythic',
+  'corrupted',
+]);
+const VALID_AFFINITIES = new Set<RelicAffinity>(['solar', 'void', 'cyber', 'glitch']);
+const VALID_PERK_TYPES = new Set<PerkType>([
+  'fireRate',
+  'moveSpeed',
+  'maxHp',
+  'magnet',
+  'critChance',
+  'dashCooldown',
+]);
+const VALID_ORIGINS = new Set<RelicOrigin>(['drop', 'forge', 'starter', 'guardian', 'daily']);
+const VALID_ACTIVE_EFFECTS = new Set<ActiveEffectType>([
+  '',
+  'vacuumTrail',
+  'solarNova',
+  'chainArc',
+  'glitchEcho',
+  'aegisPulse',
+  'lifestealCrit',
+]);
+const VALID_CURSES = new Set<CurseType>(['', 'stillnessDrain', 'fragileHull', 'shardTax']);
+const VALID_LISTING_STATUSES = new Set<ListingStatus>(['active', 'sold', 'cancelled']);
+const VALID_OUTCOMES = new Set<RunOutcome>(['extracted', 'defeated']);
+
+function asRarity(val: unknown): RelicRarity {
+  return typeof val === 'string' && VALID_RARITIES.has(val as RelicRarity)
+    ? (val as RelicRarity)
+    : 'common';
+}
+
+function asAffinity(val: unknown): RelicAffinity {
+  return typeof val === 'string' && VALID_AFFINITIES.has(val as RelicAffinity)
+    ? (val as RelicAffinity)
+    : 'solar';
+}
+
+function asPerkType(val: unknown): PerkType {
+  return typeof val === 'string' && VALID_PERK_TYPES.has(val as PerkType)
+    ? (val as PerkType)
+    : 'fireRate';
+}
+
+function asOrigin(val: unknown): RelicOrigin {
+  return typeof val === 'string' && VALID_ORIGINS.has(val as RelicOrigin)
+    ? (val as RelicOrigin)
+    : 'drop';
+}
+
+function asActiveEffectType(val: unknown): ActiveEffectType {
+  return typeof val === 'string' && VALID_ACTIVE_EFFECTS.has(val as ActiveEffectType)
+    ? (val as ActiveEffectType)
+    : '';
+}
+
+function asCurseType(val: unknown): CurseType {
+  return typeof val === 'string' && VALID_CURSES.has(val as CurseType)
+    ? (val as CurseType)
+    : '';
+}
+
+function asListingStatus(val: unknown): ListingStatus {
+  return typeof val === 'string' && VALID_LISTING_STATUSES.has(val as ListingStatus)
+    ? (val as ListingStatus)
+    : 'active';
+}
+
+function asOutcome(val: unknown): RunOutcome {
+  return typeof val === 'string' && VALID_OUTCOMES.has(val as RunOutcome)
+    ? (val as RunOutcome)
+    : 'defeated';
+}
 
 function toMillis(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -73,18 +164,18 @@ function mapRelicDoc(data: Record<string, unknown>, id: string): RelicItem {
     ownerId: String(data.ownerId ?? ''),
     templateId: String(data.templateId ?? 'iron_cog_core'),
     name: String(data.name ?? 'Relic'),
-    rarity: (data.rarity as RelicItem['rarity']) ?? 'common',
-    affinity: (data.affinity as RelicItem['affinity']) ?? 'solar',
-    perkType: (data.perkType as RelicItem['perkType']) ?? 'fireRate',
+    rarity: asRarity(data.rarity),
+    affinity: asAffinity(data.affinity),
+    perkType: asPerkType(data.perkType),
     perkValue: Number(data.perkValue ?? 5),
     powerRating: Number(data.powerRating ?? 50),
     serialNumber: Number(data.serialNumber ?? 1),
-    origin: (data.origin as RelicItem['origin']) ?? 'drop',
+    origin: asOrigin(data.origin),
     lore: String(data.lore ?? ''),
     activeEffect: String(data.activeEffect ?? ''),
-    activeEffectType: (data.activeEffectType as RelicItem['activeEffectType']) ?? '',
+    activeEffectType: asActiveEffectType(data.activeEffectType),
     curse: String(data.curse ?? ''),
-    curseType: (data.curseType as RelicItem['curseType']) ?? '',
+    curseType: asCurseType(data.curseType),
     listed: Boolean(data.listed),
     listingId: String(data.listingId ?? ''),
     createdAtMs: toMillis(data.createdAt),
@@ -97,12 +188,12 @@ function mapListingDoc(data: Record<string, unknown>, id: string): MarketListing
     id: String(data.id ?? id),
     relicId: String(data.relicId ?? ''),
     sellerId: String(data.sellerId ?? ''),
-    sellerName: String(data.sellerName ?? 'Runner'),
+    sellerName: sanitizeDisplayName(String(data.sellerName ?? 'Runner')),
     relicName: String(data.relicName ?? 'Relic'),
     templateId: String(data.templateId ?? 'iron_cog_core'),
-    rarity: (data.rarity as MarketListing['rarity']) ?? 'common',
-    affinity: (data.affinity as MarketListing['affinity']) ?? 'solar',
-    perkType: (data.perkType as MarketListing['perkType']) ?? 'fireRate',
+    rarity: asRarity(data.rarity),
+    affinity: asAffinity(data.affinity),
+    perkType: asPerkType(data.perkType),
     perkValue: Number(data.perkValue ?? 5),
     powerRating: Number(data.powerRating ?? 50),
     serialNumber: Number(data.serialNumber ?? 1),
@@ -112,7 +203,7 @@ function mapListingDoc(data: Record<string, unknown>, id: string): MarketListing
     price: Number(data.price ?? 10),
     marketFee: Number(data.marketFee ?? 1),
     sellerPayout: Number(data.sellerPayout ?? 9),
-    status: (data.status as MarketListing['status']) ?? 'active',
+    status: asListingStatus(data.status),
     buyerId: String(data.buyerId ?? ''),
     createdAtMs: toMillis(data.createdAt),
     updatedAtMs: toMillis(data.updatedAt),
@@ -125,11 +216,11 @@ function mapTradeDoc(data: Record<string, unknown>, id: string): TradeReceipt {
     listingId: String(data.listingId ?? id),
     relicId: String(data.relicId ?? ''),
     relicName: String(data.relicName ?? 'Relic'),
-    rarity: (data.rarity as TradeReceipt['rarity']) ?? 'common',
+    rarity: asRarity(data.rarity),
     sellerId: String(data.sellerId ?? ''),
-    sellerName: String(data.sellerName ?? 'Seller'),
+    sellerName: sanitizeDisplayName(String(data.sellerName ?? 'Seller')),
     buyerId: String(data.buyerId ?? ''),
-    buyerName: String(data.buyerName ?? 'Buyer'),
+    buyerName: sanitizeDisplayName(String(data.buyerName ?? 'Buyer')),
     price: Number(data.price ?? 10),
     marketFee: Number(data.marketFee ?? 1),
     sellerPayout: Number(data.sellerPayout ?? 9),
@@ -149,9 +240,9 @@ function mapPublicProfileDoc(
     return {
       id: String(r.id ?? ''),
       name: String(r.name ?? 'Relic'),
-      rarity: (r.rarity as ShowcaseRelicSnapshot['rarity']) ?? 'common',
-      affinity: (r.affinity as ShowcaseRelicSnapshot['affinity']) ?? 'solar',
-      perkType: (r.perkType as ShowcaseRelicSnapshot['perkType']) ?? 'fireRate',
+      rarity: asRarity(r.rarity),
+      affinity: asAffinity(r.affinity),
+      perkType: asPerkType(r.perkType),
       perkValue: Number(r.perkValue ?? 5),
       powerRating: Number(r.powerRating ?? 50),
       serialNumber: Number(r.serialNumber ?? 1),
@@ -183,7 +274,7 @@ function mapDailyRunDoc(data: Record<string, unknown>, id: string): DailyRunEntr
     wave: Number(data.wave ?? 1),
     zoneDepth: Number(data.zoneDepth ?? 1),
     durationSec: Number(data.durationSec ?? 1),
-    outcome: (data.outcome as DailyRunEntry['outcome']) ?? 'defeated',
+    outcome: asOutcome(data.outcome),
     createdAtMs: toMillis(data.createdAt),
   };
 }
@@ -423,7 +514,7 @@ export function subscribeActiveListings(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'listings';
-  const q = query(collection(db, 'listings'), where('status', '==', 'active'));
+  const q = query(collection(db, 'listings'), where('status', '==', 'active'), limit(100));
   return onSnapshot(
     q,
     (snap) => {
@@ -461,7 +552,7 @@ export function subscribeUserTrades(
   };
 
   const unsubSeller = onSnapshot(
-    query(collection(db, 'trades'), where('sellerId', '==', uid)),
+    query(collection(db, 'trades'), where('sellerId', '==', uid), limit(100)),
     (snap) => {
       sellerTrades = snap.docs.map((d) => mapTradeDoc(d.data() as Record<string, unknown>, d.id));
       emitMerged();
@@ -476,7 +567,7 @@ export function subscribeUserTrades(
   );
 
   const unsubBuyer = onSnapshot(
-    query(collection(db, 'trades'), where('buyerId', '==', uid)),
+    query(collection(db, 'trades'), where('buyerId', '==', uid), limit(100)),
     (snap) => {
       buyerTrades = snap.docs.map((d) => mapTradeDoc(d.data() as Record<string, unknown>, d.id));
       emitMerged();
@@ -539,12 +630,12 @@ export function subscribeDailyRuns(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'dailyRuns';
-  // Single-field index safe query; filter dailyDate client-side so no custom composite index is needed
+  // Filter dailyDate server-side using single-field index (no custom composite index required)
+  // and sort scores client-side.
   const q = query(
     collection(db, 'dailyRuns'),
-    where('score', '>=', 0),
-    orderBy('score', 'desc'),
-    limit(60)
+    where('dailyDate', '==', dailyDate),
+    limit(100)
   );
   return onSnapshot(
     q,
@@ -701,14 +792,6 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
 
       const nextShards = Math.min(10_000_000, curShards + clampedAward);
       const runScore = Math.min(100_000_000, Math.max(0, Math.floor(summary.score || 0)));
-      const runWave = Math.min(2000, Math.max(1, Math.floor(summary.wave || 1)));
-      const nextBestScore = Math.min(100_000_000, Math.max(curBestScore, runScore));
-      const nextBestWave = Math.min(2000, Math.max(curBestWave, runWave));
-      const nextTotalRuns = Math.min(1_000_000, curTotalRuns + 1);
-      const nextTotalExtractions = Math.min(
-        1_000_000,
-        curTotalExtractions + (summary.outcome === 'extracted' ? 1 : 0)
-      );
 
       // Strictly unlock next campaign level ONLY when the player cleared at least one level
       const clearedLevel = Math.max(0, Math.floor(summary.highestClearedLevel || 0));
@@ -717,6 +800,28 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
       const nextMaxUnlocked = clampCampaignLevel(
         Math.max(curMaxUnlocked, Math.min(curMaxUnlocked + 10, unlockCandidate))
       );
+
+      const runWave = Math.min(nextMaxUnlocked * 2, Math.max(1, Math.floor(summary.wave || 1)));
+      const nextBestScore = Math.min(
+        100_000_000,
+        curBestScore + 5_000_000,
+        Math.max(curBestScore, runScore)
+      );
+      const nextBestWave = Math.min(400, Math.max(curBestWave, runWave));
+      const nextTotalRuns = Math.min(1_000_000, curTotalRuns + 1);
+      const nextTotalExtractions = Math.min(
+        1_000_000,
+        curTotalExtractions + (summary.outcome === 'extracted' ? 1 : 0)
+      );
+
+      const maxRelicsForOutcome = summary.outcome === 'extracted' ? 8 : 1;
+      const keptRelicBatch = summary.keptRelics
+        .slice(0, maxRelicsForOutcome)
+        .filter((r) => r.rarity !== 'corrupted')
+        .map((relic) => ({
+          id: generateSafeId('rel'),
+          relic,
+        }));
 
       const lbBestScore = Math.min(
         100_000_000,
@@ -738,6 +843,7 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
         bestWave: nextBestWave,
         totalRuns: nextTotalRuns,
         totalExtractions: nextTotalExtractions,
+        lastRunRelicIds: keptRelicBatch.map((item) => item.id),
         updatedAt: serverTimestamp(),
       };
       if (summary.runMode === 'daily' && summary.dailyDate) {
@@ -793,6 +899,7 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
         dailyRef &&
         existingDailySnap &&
         !existingDailySnap.exists() &&
+        cur.lastDailyDate !== summary.dailyDate &&
         summary.dailyDate &&
         summary.seedCode
       ) {
@@ -812,9 +919,14 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
       }
 
       // Mint each kept relic from the run into /relics/{id}
-      for (const relic of summary.keptRelics.slice(0, 8)) {
-        const relicId = generateSafeId('rel');
+      for (const { id: relicId, relic } of keptRelicBatch) {
         const relicRef = doc(db, 'relics', relicId);
+        const safeOrigin =
+          relic.origin === 'guardian'
+            ? 'guardian'
+            : summary.runMode === 'daily'
+              ? 'daily'
+              : 'drop';
         tx.set(relicRef, {
           id: relicId,
           ownerId: uid,
@@ -826,12 +938,12 @@ export async function claimRunRewards(uid: string, summary: RunSummary): Promise
           perkValue: Math.floor(relic.perkValue),
           powerRating: Math.floor(relic.powerRating),
           serialNumber: Math.floor(relic.serialNumber),
-          origin: relic.origin || (summary.runMode === 'daily' ? 'daily' : 'drop'),
+          origin: safeOrigin,
           lore: clampStr(relic.lore, 220),
           activeEffect: clampStr(relic.activeEffect, 140),
           activeEffectType: clampStr(relic.activeEffectType, 32),
-          curse: clampStr(relic.curse, 140),
-          curseType: clampStr(relic.curseType, 32),
+          curse: '',
+          curseType: '',
           listed: false,
           listingId: '',
           createdAt: serverTimestamp(),
@@ -850,7 +962,19 @@ export async function createMarketListing(
   relic: RelicItem,
   price: number
 ): Promise<string> {
+  if (!isValidEntityId(relic.id)) {
+    throw new Error('Invalid relic identifier.');
+  }
   const safePrice = Math.floor(price);
+  if (
+    !Number.isSafeInteger(safePrice) ||
+    safePrice < ECONOMY_LIMITS.MIN_LISTING_PRICE ||
+    safePrice > ECONOMY_LIMITS.MAX_LISTING_PRICE
+  ) {
+    throw new Error(
+      `Listing price must be between ${ECONOMY_LIMITS.MIN_LISTING_PRICE} and ${ECONOMY_LIMITS.MAX_LISTING_PRICE} Shards.`
+    );
+  }
   const marketFee = calculateMarketFee(safePrice);
   const sellerPayout = calculateSellerPayout(safePrice);
   const listingId = generateSafeId('lst');
@@ -983,6 +1107,7 @@ export async function purchaseMarketListing(
 
       tx.update(buyerRef, {
         shards: currentShards - price,
+        lastClaimedTradeId: listing.id,
         updatedAt: serverTimestamp(),
       });
 
@@ -1065,29 +1190,78 @@ export async function fuseRelicsTransaction(
     dustGained: number;
   }
 ): Promise<void> {
+  if (relicsToConsume.length < 2 || relicsToConsume.length > 3) {
+    throw new Error('Select 2 or 3 relics to fuse.');
+  }
+  const uniqueIds = new Set(relicsToConsume.map((r) => r.id));
+  if (uniqueIds.size !== relicsToConsume.length) {
+    throw new Error('Select distinct relics to fuse.');
+  }
+  for (const id of uniqueIds) {
+    if (!isValidEntityId(id)) {
+      throw new Error('Invalid relic identifier.');
+    }
+  }
+
   const userRef = doc(db, 'users', uid);
+  const publicProfileRef = doc(db, 'profiles', uid);
   const newRelicRef = result.forgedRelic ? doc(db, 'relics', result.forgedRelic.id) : null;
 
   try {
     await runTransaction(db, async (tx) => {
-      const userSnap = await tx.get(userRef);
+      const consumeRefs = relicsToConsume.map((r) => doc(db, 'relics', r.id));
+      const [userSnap, profSnap, ...consumeSnaps] = await Promise.all([
+        tx.get(userRef),
+        tx.get(publicProfileRef),
+        ...consumeRefs.map((ref) => tx.get(ref)),
+      ]);
       if (!userSnap.exists()) throw new Error('Player ledger not found.');
       const uData = userSnap.data() as Record<string, unknown>;
       const curShards = Number(uData.shards ?? 0);
       const curDust = Number(uData.craftingDust ?? 0);
 
-      if (curShards < result.shardFee) throw new Error('Insufficient Shards for forge fusion.');
-      if (curDust < result.dustCost) throw new Error('Insufficient Crafting Dust for catalyst.');
-
-      const consumeRefs = relicsToConsume.map((r) => doc(db, 'relics', r.id));
-      const consumeSnaps = await Promise.all(consumeRefs.map((ref) => tx.get(ref)));
-
+      const authoritativeConsumed: RelicItem[] = [];
       for (const snap of consumeSnaps) {
         if (!snap.exists()) throw new Error('One of the selected relics no longer exists.');
         const data = snap.data() as Record<string, unknown>;
         if (data.ownerId !== uid) throw new Error('You do not own all selected relics.');
         if (data.listed === true) throw new Error('Cannot fuse a listed relic.');
+        authoritativeConsumed.push(mapRelicDoc(data, snap.id));
       }
+
+      const useDustCatalyst = Number(result.dustCost) > 0;
+      const baseCheck = canFuseRelics(authoritativeConsumed, curShards, {
+        overclocked: false,
+      });
+      const overclocked =
+        !result.forgedRelic ||
+        result.forgedRelic.rarity === 'corrupted' ||
+        useDustCatalyst ||
+        (baseCheck.fee !== undefined && Math.floor(result.shardFee) > baseCheck.fee);
+      const fuseValidation = canFuseRelics(authoritativeConsumed, curShards, {
+        overclocked,
+        useDustCatalyst,
+        currentDust: curDust,
+      });
+      if (!fuseValidation.valid || fuseValidation.fee === undefined) {
+        throw new Error(fuseValidation.error ?? 'Forge requirements not satisfied.');
+      }
+      if (
+        result.forgedRelic &&
+        result.forgedRelic.rarity !== 'corrupted' &&
+        result.forgedRelic.rarity !== fuseValidation.targetRarity
+      ) {
+        throw new Error('Forged relic tier does not match consumed ingredients.');
+      }
+
+      const safeShardFee = fuseValidation.fee;
+      const safeDustCost = fuseValidation.dustCost ?? 0;
+      const authoritativeDustGained = result.forgedRelic
+        ? 0
+        : calculateShatterDust(authoritativeConsumed);
+
+      if (curShards < safeShardFee) throw new Error('Insufficient Shards for forge fusion.');
+      if (curDust < safeDustCost) throw new Error('Insufficient Crafting Dust for catalyst.');
 
       const equipped = (uData.equippedRelicIds as string[]) ?? [];
       const showcase = (uData.showcaseRelicIds as string[]) ?? [];
@@ -1095,13 +1269,31 @@ export async function fuseRelicsTransaction(
       const nextEquipped = equipped.filter((id) => !consumedIds.has(id));
       const nextShowcase = showcase.filter((id) => !consumedIds.has(id));
 
-      // Action 3: spend shards & update craftingDust atomically
-      const nextDust = Math.max(0, curDust - result.dustCost + result.dustGained);
+      // Action 3c: spend shards, update craftingDust, record consumed & forged IDs, and clean loadout atomically
+      const nextDust = Math.min(
+        1_000_000,
+        Math.max(0, curDust - safeDustCost + authoritativeDustGained)
+      );
       tx.update(userRef, {
-        shards: curShards - result.shardFee,
+        shards: curShards - safeShardFee,
         craftingDust: nextDust,
+        lastConsumedRelicIds: relicsToConsume.map((r) => r.id),
+        lastForgedRelicId: result.forgedRelic ? result.forgedRelic.id : '',
+        equippedRelicIds: nextEquipped,
+        showcaseRelicIds: nextShowcase,
         updatedAt: serverTimestamp(),
       });
+
+      if (nextShowcase.length !== showcase.length && profSnap.exists()) {
+        const curShowcase = Array.isArray(profSnap.data().showcaseRelics)
+          ? (profSnap.data().showcaseRelics as ShowcaseRelicSnapshot[])
+          : [];
+        const filteredShowcase = curShowcase.filter((item) => !consumedIds.has(item.id));
+        tx.update(publicProfileRef, {
+          showcaseRelics: filteredShowcase,
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       for (const ref of consumeRefs) {
         tx.delete(ref);
@@ -1132,15 +1324,6 @@ export async function fuseRelicsTransaction(
           updatedAt: serverTimestamp(),
         });
       }
-
-      if (nextEquipped.length !== equipped.length || nextShowcase.length !== showcase.length) {
-        setTimeout(() => {
-          updateLoadoutOrName(uid, {
-            equippedRelicIds: nextEquipped,
-            showcaseRelicIds: nextShowcase,
-          }).catch(() => {});
-        }, 0);
-      }
     });
   } catch (error) {
     handleFirestoreError(
@@ -1154,24 +1337,23 @@ export async function fuseRelicsTransaction(
 export async function dismantleRelicTransaction(
   uid: string,
   relic: RelicItem,
-  dustGained: number,
+  _dustGained: number,
   remainingShowcaseRelics?: RelicItem[]
 ): Promise<void> {
-  const safeDust = Math.max(1, Math.min(240, Math.floor(dustGained)));
+  if (!isValidEntityId(relic.id)) {
+    throw new Error('Invalid relic identifier.');
+  }
   const userRef = doc(db, 'users', uid);
   const relicRef = doc(db, 'relics', relic.id);
+  const publicProfileRef = doc(db, 'profiles', uid);
 
   try {
-    let loadoutSync:
-      | {
-          equippedRelicIds: string[];
-          showcaseRelicIds: string[];
-          showcaseRelics?: RelicItem[];
-        }
-      | null = null;
-
     await runTransaction(db, async (tx) => {
-      const [userSnap, relicSnap] = await Promise.all([tx.get(userRef), tx.get(relicRef)]);
+      const [userSnap, relicSnap, profSnap] = await Promise.all([
+        tx.get(userRef),
+        tx.get(relicRef),
+        tx.get(publicProfileRef),
+      ]);
       if (!userSnap.exists()) throw new Error('Player ledger not found.');
       if (!relicSnap.exists()) throw new Error('Relic no longer exists.');
 
@@ -1181,32 +1363,49 @@ export async function dismantleRelicTransaction(
         throw new Error('Cancel the marketplace listing before dismantling this relic.');
       }
 
+      const authoritativeDust = calculateDismantleDust({
+        rarity: asRarity(rData.rarity),
+        powerRating: Number(rData.powerRating ?? 0),
+      });
+
       const uData = userSnap.data() as Record<string, unknown>;
       const curDust = Number(uData.craftingDust ?? 0);
+      if (curDust >= 1_000_000) {
+        throw new Error('Crafting Dust storage cap reached (1,000,000).');
+      }
       const equipped = (uData.equippedRelicIds as string[]) ?? [];
       const showcase = (uData.showcaseRelicIds as string[]) ?? [];
       const nextEquipped = equipped.filter((id) => id !== relic.id);
       const nextShowcase = showcase.filter((id) => id !== relic.id);
 
-      // Action 3: grant Crafting Dust atomically while deleting the relic
+      // Action 3b: grant Crafting Dust atomically while deleting the relic and cleaning loadout
       tx.update(userRef, {
-        craftingDust: Math.min(1_000_000, curDust + safeDust),
+        craftingDust: Math.min(1_000_000, curDust + authoritativeDust),
+        lastConsumedRelicIds: [relic.id],
+        equippedRelicIds: nextEquipped,
+        showcaseRelicIds: nextShowcase,
         updatedAt: serverTimestamp(),
       });
-      tx.delete(relicRef);
 
-      if (nextEquipped.length !== equipped.length || nextShowcase.length !== showcase.length) {
-        loadoutSync = {
-          equippedRelicIds: nextEquipped,
-          showcaseRelicIds: nextShowcase,
-          showcaseRelics: remainingShowcaseRelics,
-        };
+      if (nextShowcase.length !== showcase.length && profSnap.exists()) {
+        const snapshots = remainingShowcaseRelics
+          ? remainingShowcaseRelics
+              .filter((item) => item.id !== relic.id)
+              .slice(0, 3)
+              .map(buildShowcaseSnapshot)
+          : (
+              (Array.isArray(profSnap.data().showcaseRelics)
+                ? (profSnap.data().showcaseRelics as ShowcaseRelicSnapshot[])
+                : [])
+            ).filter((item) => item.id !== relic.id);
+        tx.update(publicProfileRef, {
+          showcaseRelics: snapshots,
+          updatedAt: serverTimestamp(),
+        });
       }
-    });
 
-    if (loadoutSync) {
-      await updateLoadoutOrName(uid, loadoutSync);
-    }
+      tx.delete(relicRef);
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `relics/${relic.id}`);
   }

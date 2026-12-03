@@ -1,5 +1,5 @@
 import React from 'react';
-import { AFFINITY_META, RARITY_META } from '../game/catalog';
+import { AFFINITY_META, getAffinityMeta, getRarityMeta } from '../game/catalog';
 import { RelicAffinity, RelicRarity } from '../game/types';
 
 export function ShardIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -103,9 +103,9 @@ export function RelicGlyph({
   affinity?: RelicAffinity;
   className?: string;
 }) {
-  const meta = RARITY_META[rarity] ?? RARITY_META.common;
+  const meta = getRarityMeta(rarity);
   const stroke = meta.color;
-  const accent = affinity ? AFFINITY_META[affinity].color : stroke;
+  const accent = affinity ? getAffinityMeta(affinity).color : stroke;
 
   return (
     <svg viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">

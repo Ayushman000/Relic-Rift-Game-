@@ -15,7 +15,7 @@ import {
   Trophy,
   Unlock,
 } from 'lucide-react';
-import { PERK_META, RARITY_META } from '../game/catalog';
+import { formatRelicPerk, getRarityMeta } from '../game/catalog';
 import {
   clampCampaignLevel,
   getNewlyUnlockedSpecialMoves,
@@ -286,12 +286,12 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
                   <div className="min-w-0">
                     <div
                       className="text-xs font-semibold truncate"
-                      style={{ color: RARITY_META[r.rarity].color }}
+                      style={{ color: getRarityMeta(r.rarity).color }}
                     >
                       {r.name}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400 truncate">
-                      {PERK_META[r.perkType].formatValue(r.perkValue)}
+                      {formatRelicPerk(r.perkType, r.perkValue)}
                     </div>
                   </div>
                 </div>

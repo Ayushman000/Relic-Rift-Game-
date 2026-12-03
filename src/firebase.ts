@@ -36,23 +36,31 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerIds:
-        auth.currentUser?.providerData?.map((provider) => provider.providerId) || [],
-    },
-    operationType,
-    path,
-  };
+  const errorMessage = error instanceof Error ? error.message : String(error);
   if (import.meta.env.DEV) {
+    const errInfo: FirestoreErrorInfo = {
+      error: errorMessage,
+      authInfo: {
+        userId: auth.currentUser?.uid,
+        emailVerified: auth.currentUser?.emailVerified,
+        isAnonymous: auth.currentUser?.isAnonymous,
+        tenantId: auth.currentUser?.tenantId,
+        providerIds:
+          auth.currentUser?.providerData?.map((provider) => provider.providerId) || [],
+      },
+      operationType,
+      path,
+    };
     console.error('Firestore Error:', JSON.stringify(errInfo));
+    throw new Error(JSON.stringify(errInfo));
   }
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(
+    JSON.stringify({
+      error: errorMessage,
+      operationType,
+      path,
+    })
+  );
 }
 
 export function formatFirestoreErrorForUi(error: unknown, fallback: string): string {

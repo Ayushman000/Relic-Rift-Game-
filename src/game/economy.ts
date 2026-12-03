@@ -100,10 +100,30 @@ export function sanitizeDisplayName(rawName: string | null | undefined): string 
   return cleaned.slice(0, ECONOMY_LIMITS.MAX_DISPLAY_NAME_LENGTH);
 }
 
+function secureRandomFloat(): number {
+  const g = globalThis as unknown as { crypto?: Crypto };
+  if (g.crypto && typeof g.crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    g.crypto.getRandomValues(arr);
+    return arr[0] / 4294967296;
+  }
+  return Math.random();
+}
+
 export function generateSafeId(prefix: string): string {
   const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12) || 'id';
   const ts = Date.now().toString(36);
-  const rand = Math.random().toString(36).slice(2, 10);
+  const g = globalThis as unknown as { crypto?: Crypto };
+  let rand: string;
+  if (g.crypto && typeof g.crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    g.crypto.getRandomValues(bytes);
+    rand = Array.from(bytes, (b) => b.toString(36).padStart(2, '0'))
+      .join('')
+      .slice(0, 8);
+  } else {
+    rand = Math.random().toString(36).slice(2, 10);
+  }
   return `${cleanPrefix}_${ts}_${rand}`;
 }
 
@@ -199,7 +219,7 @@ export function canFuseRelics(
 }
 
 export function rollOverclockOutcome(
-  rng: () => number = Math.random
+  rng: () => number = secureRandomFloat
 ): 'upgraded' | 'corrupted' | 'shattered' {
   const r = rng();
   if (r < OVERCLOCK_ODDS.UPGRADE) return 'upgraded';
@@ -207,7 +227,7 @@ export function rollOverclockOutcome(
   return 'shattered';
 }
 
-export function pickRandomCurse(rng: () => number = Math.random): {
+export function pickRandomCurse(rng: () => number = secureRandomFloat): {
   curseType: Exclude<CurseType, ''>;
   curseLabel: string;
 } {

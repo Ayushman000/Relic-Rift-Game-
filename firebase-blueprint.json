@@ -45,6 +45,18 @@
           "type": "string",
           "maxLength": 128
         },
+        "lastConsumedRelicIds": {
+          "type": "array",
+          "description": "Up to 3 relic IDs atomically consumed in the most recent dismantle or forge transaction."
+        },
+        "lastForgedRelicId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastRunRelicIds": {
+          "type": "array",
+          "description": "Up to 8 relic IDs minted during the most recent arena run settlement."
+        },
         "lastDailyDate": {
           "type": "string",
           "maxLength": 16
@@ -284,6 +296,7 @@
         },
         "activeEffectType": {
           "type": "string",
+          "enum": ["", "vacuumTrail", "solarNova", "chainArc", "glitchEcho", "aegisPulse", "lifestealCrit"],
           "maxLength": 32
         },
         "curse": {
@@ -292,6 +305,7 @@
         },
         "curseType": {
           "type": "string",
+          "enum": ["", "stillnessDrain", "fragileHull", "shardTax"],
           "maxLength": 32
         },
         "listed": {

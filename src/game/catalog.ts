@@ -221,6 +221,28 @@ export const PERK_META: Record<
   },
 };
 
+export function getRarityMeta(rarity: unknown) {
+  if (typeof rarity === 'string' && Object.hasOwn(RARITY_META, rarity)) {
+    return RARITY_META[rarity as RelicRarity];
+  }
+  return RARITY_META.common;
+}
+
+export function getAffinityMeta(affinity: unknown) {
+  if (typeof affinity === 'string' && Object.hasOwn(AFFINITY_META, affinity)) {
+    return AFFINITY_META[affinity as RelicAffinity];
+  }
+  return AFFINITY_META.solar;
+}
+
+export function formatRelicPerk(perkType: unknown, perkValue: number): string {
+  const safeVal = Number.isFinite(perkValue) ? Math.floor(perkValue) : 0;
+  if (typeof perkType === 'string' && Object.hasOwn(PERK_META, perkType)) {
+    return PERK_META[perkType as PerkType].formatValue(safeVal);
+  }
+  return PERK_META.fireRate.formatValue(safeVal);
+}
+
 export const STANDARD_ANOMALY_CATALOG: Record<AnomalyModifierKey, Omit<RiftAnomaly, 'id'>> = {
   greed_explosive: {
     modifierKey: 'greed_explosive',

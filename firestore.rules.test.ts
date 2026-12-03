@@ -58,3 +58,33 @@ test('Dirty Dozen guards: bounded shard progression, atomic escrow, and terminal
   assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.shards == get\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.shards - incoming\(\)\.price/);
   assert.match(rulesText, /request\.time/);
 });
+
+test('hardened economy & anti-bypass guards: relic minting, dismantle/forge proofs, listing parity, and list limits', () => {
+  // Listing parity includes affinity, lore, activeEffect, and curse with legacy-safe fallbacks
+  assert.match(rulesText, /listing\.affinity == relic\.affinity/);
+  assert.match(rulesText, /listing\.lore == relic\.lore/);
+  assert.match(rulesText, /listing\.activeEffect == relic\.activeEffect/);
+  assert.match(rulesText, /listing\.curse == relic\.curse/);
+
+  // Relic creation must be bound to an atomic run drop, forge fusion, or initial starter creation
+  assert.match(rulesText, /incoming\(\)\.origin in \['drop', 'daily', 'guardian'\]/);
+  assert.match(rulesText, /relicId in getAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.lastRunRelicIds/);
+  assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.lastForgedRelicId == relicId/);
+  assert.match(rulesText, /!exists\(\/databases\/\$\(database\)\/documents\/leaderboard\/\$\(request\.auth\.uid\)\)/);
+
+  // Action 3 splits into atomic market buy, dismantle dust proof, and forge consumption proof
+  assert.match(rulesText, /isRelicOwnedUnlistedAndDeleted/);
+  assert.match(rulesText, /isValidDismantleDustBounds/);
+  assert.match(rulesText, /isForgeConsumedListValid/);
+  assert.match(rulesText, /isValidForgedRelicForConsumed/);
+
+  // Action 2 daily stamp check uses OR (unchanged OR newly created dailyRuns doc), avoiding contradiction
+  assert.match(rulesText, /incoming\(\)\.lastDailyDate == existing\(\)\.lastDailyDate[\s\S]*\|\|[\s\S]*existsAfter\(\/databases\/\$\(database\)\/documents\/dailyRuns\//);
+
+  // Bounded list query limits on all public/marketplace collections
+  assert.match(rulesText, /match \/leaderboard\/\{userId\}[\s\S]*?request\.query\.limit <= 50/);
+  assert.match(rulesText, /match \/profiles\/\{userId\}[\s\S]*?request\.query\.limit <= 50/);
+  assert.match(rulesText, /match \/dailyRuns\/\{runId\}[\s\S]*?request\.query\.limit <= 100/);
+  assert.match(rulesText, /match \/listings\/\{listingId\}[\s\S]*?request\.query\.limit <= 100/);
+  assert.match(rulesText, /match \/trades\/\{tradeId\}[\s\S]*?request\.query\.limit <= 100/);
+});

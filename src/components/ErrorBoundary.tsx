@@ -36,7 +36,9 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error): void {
-    console.error('Relic Rift boundary caught error:', error);
+    if (import.meta.env.DEV) {
+      console.error('Relic Rift boundary caught error:', error);
+    }
   }
 
   render() {

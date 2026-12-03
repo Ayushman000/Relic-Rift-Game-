@@ -10,11 +10,13 @@ import {
   canFuseRelics,
   computeEquippedBonuses,
   ECONOMY_LIMITS,
+  generateSafeId,
   pickDominantAffinity,
   rollOverclockOutcome,
   validateDisplayName,
   validateListingPrice,
 } from './economy';
+import { formatRelicPerk, getAffinityMeta, getRarityMeta } from './catalog';
 import { RelicAffinity, RelicItem, RelicRarity } from './types';
 
 function makeRelic(
@@ -203,4 +205,16 @@ test('calculateRunSettlement enforces Extract vs Zone 1 Defeat vs Deep Delve Zon
   assert.equal(deepFail.keptShards, 100);
   assert.equal(deepFail.keptRelics.length, 0);
   assert.equal(deepFail.lostRelicCount, 3);
+});
+
+test('generateSafeId produces valid unique IDs and catalog helpers resist prototype keys', () => {
+  const ids = new Set(Array.from({ length: 50 }, () => generateSafeId('rel')));
+  assert.equal(ids.size, 50);
+  for (const id of ids) {
+    assert.match(id, /^rel_[a-z0-9]+_[a-z0-9]+$/);
+  }
+
+  assert.equal(getRarityMeta('toString').label, 'Common');
+  assert.equal(getAffinityMeta('constructor').label, 'Solar');
+  assert.equal(formatRelicPerk('__proto__', 10), '+10% Fire Rate');
 });

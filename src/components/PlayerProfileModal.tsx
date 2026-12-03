@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, Sparkles, X } from 'lucide-react';
-import { AFFINITY_META, PERK_META, RARITY_META } from '../game/catalog';
+import { formatRelicPerk, getAffinityMeta, getRarityMeta } from '../game/catalog';
 import { PublicPlayerProfile } from '../game/types';
 import { AffinityBadgeIcon, RelicGlyph } from './GameIcons';
 
@@ -86,8 +86,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {profile.showcaseRelics.map((relic) => {
-                    const rMeta = RARITY_META[relic.rarity] ?? RARITY_META.common;
-                    const aMeta = AFFINITY_META[relic.affinity] ?? AFFINITY_META.solar;
+                    const rMeta = getRarityMeta(relic.rarity);
+                    const aMeta = getAffinityMeta(relic.affinity);
                     return (
                       <div
                         key={relic.id}
@@ -137,7 +137,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                           </div>
 
                           <div className="mt-2 text-xs font-mono text-emerald-300">
-                            {PERK_META[relic.perkType].formatValue(relic.perkValue)}
+                            {formatRelicPerk(relic.perkType, relic.perkValue)}
                           </div>
 
                           {relic.activeEffect && (

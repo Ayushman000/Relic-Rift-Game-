@@ -19,7 +19,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatFirestoreErrorForUi } from '../firebase';
-import { AFFINITY_META, PERK_META, RARITY_META } from '../game/catalog';
+import {
+  AFFINITY_META,
+  formatRelicPerk,
+  getAffinityMeta,
+  getRarityMeta,
+} from '../game/catalog';
 import {
   calculateDismantleDust,
   calculateMarketFee,
@@ -294,7 +299,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
       } else if (result.relic) {
         setFeedback({
           type: 'ok',
-          text: `Forged ${RARITY_META[result.relic.rarity].label} Artifact: ${result.relic.name}!`,
+          text: `Forged ${getRarityMeta(result.relic.rarity).label} Artifact: ${result.relic.name}!`,
         });
       }
     } catch (err) {
@@ -531,7 +536,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                       List on Player Market
                     </div>
                     <div className="font-display font-bold text-white truncate">
-                      {listingTarget.name} ({RARITY_META[listingTarget.rarity].label})
+                      {listingTarget.name} ({getRarityMeta(listingTarget.rarity).label})
                     </div>
                     <div className="mt-2">
                       <label
@@ -593,8 +598,8 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {relics.map((relic) => {
-                    const rMeta = RARITY_META[relic.rarity] ?? RARITY_META.common;
-                    const aMeta = AFFINITY_META[relic.affinity] ?? AFFINITY_META.solar;
+                    const rMeta = getRarityMeta(relic.rarity);
+                    const aMeta = getAffinityMeta(relic.affinity);
                     const isEquipped = equippedSet.has(relic.id);
                     const isShowcased = showcaseSet.has(relic.id);
 
@@ -641,7 +646,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
 
                           <div className="mt-3 flex items-center justify-between text-xs font-mono">
                             <span className="text-emerald-300 font-semibold">
-                              {PERK_META[relic.perkType].formatValue(relic.perkValue)}
+                              {formatRelicPerk(relic.perkType, relic.perkValue)}
                             </span>
                             <span className="text-slate-400">PWR {relic.powerRating}</span>
                           </div>
@@ -846,7 +851,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                     )}
                     {forgeCheck.valid && forgeCheck.targetRarity && (
                       <div className="mt-1 text-emerald-300">
-                        Target: {RARITY_META[forgeCheck.targetRarity].label} · Cost:{' '}
+                        Target: {getRarityMeta(forgeCheck.targetRarity).label} · Cost:{' '}
                         {forgeCheck.fee} Shards
                         {forgeCheck.dustCost ? ` + ${forgeCheck.dustCost} Dust` : ''}
                       </div>
@@ -912,11 +917,11 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className="font-mono text-xs uppercase font-bold"
-                              style={{ color: RARITY_META[lastForgeResult.relic.rarity].color }}
+                              style={{ color: getRarityMeta(lastForgeResult.relic.rarity).color }}
                             >
                               {lastForgeResult.outcome === 'corrupted'
                                 ? 'Corrupted God-Tier Artifact'
-                                : `${RARITY_META[lastForgeResult.relic.rarity].label} Procedural Artifact`}
+                                : `${getRarityMeta(lastForgeResult.relic.rarity).label} Procedural Artifact`}
                             </span>
                             <span className="font-mono text-xs text-slate-400">
                               PWR {lastForgeResult.relic.powerRating}
@@ -930,7 +935,8 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                           </p>
                           <div className="mt-2.5 flex flex-wrap gap-2 text-xs font-mono">
                             <span className="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                              {PERK_META[lastForgeResult.relic.perkType].formatValue(
+                              {formatRelicPerk(
+                                lastForgeResult.relic.perkType,
                                 lastForgeResult.relic.perkValue
                               )}
                             </span>
@@ -956,7 +962,8 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {forgeableRelics.map((relic) => {
                   const selected = forgeSelection.includes(relic.id);
-                  const rMeta = RARITY_META[relic.rarity];
+                  const rMeta = getRarityMeta(relic.rarity);
+                  const aMeta = getAffinityMeta(relic.affinity);
                   return (
                     <button
                       key={relic.id}
@@ -980,7 +987,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                               {relic.name}
                             </div>
                             <div className="text-[11px] font-mono" style={{ color: rMeta.color }}>
-                              {rMeta.label} · {AFFINITY_META[relic.affinity].label} · PWR{' '}
+                              {rMeta.label} · {aMeta.label} · PWR{' '}
                               {relic.powerRating}
                             </div>
                           </div>
@@ -1083,8 +1090,8 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {filteredListings.map((lst) => {
-                    const rMeta = RARITY_META[lst.rarity] ?? RARITY_META.common;
-                    const aMeta = AFFINITY_META[lst.affinity] ?? AFFINITY_META.solar;
+                    const rMeta = getRarityMeta(lst.rarity);
+                    const aMeta = getAffinityMeta(lst.affinity);
                     const isMine = lst.sellerId === profile.uid;
                     const canAfford = profile.shards >= lst.price;
 
@@ -1128,7 +1135,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                           </div>
 
                           <div className="mt-2.5 text-xs font-mono text-emerald-300">
-                            {PERK_META[lst.perkType].formatValue(lst.perkValue)}
+                            {formatRelicPerk(lst.perkType, lst.perkValue)}
                           </div>
 
                           {lst.activeEffect && (
@@ -1264,8 +1271,8 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                         </div>
                       );
                     }
-                    const rMeta = RARITY_META[relic.rarity];
-                    const aMeta = AFFINITY_META[relic.affinity];
+                    const rMeta = getRarityMeta(relic.rarity);
+                    const aMeta = getAffinityMeta(relic.affinity);
                     return (
                       <div
                         key={relic.id}
@@ -1329,7 +1336,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {relics.map((relic) => {
                     const pinned = showcaseSet.has(relic.id);
-                    const rMeta = RARITY_META[relic.rarity];
+                    const rMeta = getRarityMeta(relic.rarity);
                     return (
                       <button
                         key={relic.id}
@@ -1584,10 +1591,10 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
                     {dismantleTarget.name}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400">
-                    <span style={{ color: RARITY_META[dismantleTarget.rarity].color }}>
-                      {RARITY_META[dismantleTarget.rarity].label}
+                    <span style={{ color: getRarityMeta(dismantleTarget.rarity).color }}>
+                      {getRarityMeta(dismantleTarget.rarity).label}
                     </span>{' '}
-                    · {AFFINITY_META[dismantleTarget.affinity].label} · PWR{' '}
+                    · {getAffinityMeta(dismantleTarget.affinity).label} · PWR{' '}
                     {dismantleTarget.powerRating}
                   </div>
                 </div>
