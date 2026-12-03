@@ -365,18 +365,20 @@ function AppContent() {
     });
     engineRef.current = engine;
 
-    // Support ?autostart=1 query param for automated testing & quick launch
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      engine.startRun({
-        ownerId: GUEST_UID,
-        bonuses: computeEquippedBonuses(
-          ['rel_starter_greave_2', 'rel_starter_lode_3', 'rel_starter_flywheel_4'],
-          initialSeed.relics
-        ),
-        bestScore: 0,
-        runMode: 'standard',
-      });
+    // Support ?autostart=1 query param for local automated testing in dev builds only
+    if (import.meta.env.DEV) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        engine.startRun({
+          ownerId: GUEST_UID,
+          bonuses: computeEquippedBonuses(
+            ['rel_starter_greave_2', 'rel_starter_lode_3', 'rel_starter_flywheel_4'],
+            initialSeed.relics
+          ),
+          bestScore: 0,
+          runMode: 'standard',
+        });
+      }
     }
 
     return () => {

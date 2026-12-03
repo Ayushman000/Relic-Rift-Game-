@@ -410,7 +410,10 @@ service cloud.firestore {
         && isValidLeaderboard(incoming())
         && incoming().uid == userId
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/users/$(userId));
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && incoming().bestScore <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestScore
+        && incoming().bestWave <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestWave
+        && incoming().totalExtractions <= getAfter(/databases/$(database)/documents/users/$(userId)).data.totalExtractions;
 
       allow update: if isVerifiedOwner(userId)
         && isValidId(userId)
@@ -420,7 +423,10 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestScore', 'bestWave', 'totalExtractions', 'updatedAt'])
         && incoming().bestScore >= existing().bestScore
         && incoming().bestWave >= existing().bestWave
-        && incoming().totalExtractions >= existing().totalExtractions;
+        && incoming().totalExtractions >= existing().totalExtractions
+        && incoming().bestScore <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestScore
+        && incoming().bestWave <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestWave
+        && incoming().totalExtractions <= getAfter(/databases/$(database)/documents/users/$(userId)).data.totalExtractions;
     }
 
     // =========================================================================
@@ -436,14 +442,20 @@ service cloud.firestore {
         && isValidPublicProfile(incoming())
         && incoming().uid == userId
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/users/$(userId));
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && incoming().bestScore <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestScore
+        && incoming().bestWave <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestWave
+        && incoming().totalExtractions <= getAfter(/databases/$(database)/documents/users/$(userId)).data.totalExtractions;
 
       allow update: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidPublicProfile(incoming())
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestScore', 'bestWave', 'totalExtractions', 'showcaseRelics', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestScore', 'bestWave', 'totalExtractions', 'showcaseRelics', 'updatedAt'])
+        && incoming().bestScore <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestScore
+        && incoming().bestWave <= getAfter(/databases/$(database)/documents/users/$(userId)).data.bestWave
+        && incoming().totalExtractions <= getAfter(/databases/$(database)/documents/users/$(userId)).data.totalExtractions;
     }
 
     // =========================================================================

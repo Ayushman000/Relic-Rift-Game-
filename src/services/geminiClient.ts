@@ -1,7 +1,7 @@
+import { auth } from '../firebase';
 import {
   ActiveEffectType,
   AnomalyModifierKey,
-  CommentaryEventType,
   RelicItem,
   RelicRarity,
   RiftAnomaly,
@@ -15,10 +15,16 @@ export interface ForgeLoreResponse {
   activeEffectType: Exclude<ActiveEffectType, ''>;
 }
 
-export interface RiftCommentaryResponse {
-  line: string;
-  mood: string;
-  personality: RiftPersonality;
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sign in required for AI generation.');
+  }
+  const token = await user.getIdToken();
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 }
 
 export async function requestForgeLore(payload: {
@@ -27,9 +33,10 @@ export async function requestForgeLore(payload: {
   isCorrupted: boolean;
   curseLabel?: string;
 }): Promise<ForgeLoreResponse> {
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/gemini/forge-lore', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -44,33 +51,6 @@ export async function requestForgeLore(payload: {
   };
 }
 
-export async function requestRiftCommentary(payload: {
-  eventType: CommentaryEventType;
-  personality: RiftPersonality;
-  wave: number;
-  zoneDepth: number;
-  hp: number;
-  maxHp: number;
-  satchelCount: number;
-  relicName?: string;
-  detail?: string;
-}): Promise<RiftCommentaryResponse> {
-  const res = await fetch('/api/gemini/rift-commentary', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) {
-    throw new Error(String(data.error ?? 'Rift Entity commentary unavailable.'));
-  }
-  return {
-    line: String(data.line),
-    mood: String(data.mood ?? 'ominous'),
-    personality: (data.personality as RiftPersonality) ?? payload.personality,
-  };
-}
-
 export async function requestRiftAnomalies(payload: {
   wave: number;
   zoneDepth: number;
@@ -78,9 +58,10 @@ export async function requestRiftAnomalies(payload: {
   activeModifierKeys: AnomalyModifierKey[];
   dailySeed?: string;
 }): Promise<RiftAnomaly[]> {
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/gemini/rift-anomalies', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

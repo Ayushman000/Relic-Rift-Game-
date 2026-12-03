@@ -1,15 +1,36 @@
 import 'dotenv/config';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  buildContentSecurityPolicy,
+  createBoundedRateLimiter,
+  extractBearerToken,
+  isAllowedOrigin,
+  isPlainObject,
+  verifyFirebaseIdToken,
+} from './serverSecurity';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const GEMINI_MODEL = 'gemini-4-hydrogen';
+
+function loadFirebaseProjectId(): string {
+  try {
+    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
+    return typeof raw.projectId === 'string' ? raw.projectId.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
 
 const ACTIVE_EFFECT_TYPES = [
   'vacuumTrail',
@@ -30,21 +51,6 @@ const ANOMALY_MODIFIER_KEYS = [
 ] as const;
 
 const PERSONALITIES = ['snarky', 'cosmic', 'sinister'] as const;
-
-const COMMENTARY_EVENTS = [
-  'lowHpEscape',
-  'greedyDelve',
-  'legendaryDrop',
-  'mythicDrop',
-  'bossSpawn',
-  'bossDefeat',
-  'corruptedForge',
-  'shatterForge',
-  'anomalyPicked',
-  'dailyStart',
-  'defeatLostLoot',
-  'beaconOpen',
-] as const;
 
 function sanitizeText(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
@@ -68,19 +74,34 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-// Lightweight per-IP sliding-window rate limiter to protect Gemini quota
-const rateWindows = new Map<string, { count: number; resetAt: number }>();
-function checkRateLimit(req: Request, maxPerMin = 45): boolean {
+const rateLimiter = createBoundedRateLimiter(5000);
+
+function checkRateLimit(req: Request, res: Response, maxPerMin = 35): boolean {
+  const uid = typeof res.locals.uid === 'string' ? res.locals.uid : '';
   const ip = req.ip || req.socket.remoteAddress || 'local';
-  const now = Date.now();
-  const entry = rateWindows.get(ip);
-  if (!entry || now > entry.resetAt) {
-    rateWindows.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
+  const key = uid ? `uid:${uid}` : `ip:${ip}`;
+  return rateLimiter.allow(key, maxPerMin);
+}
+
+async function requireFirebaseAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
+    res.status(503).json({ error: 'Authentication service is not configured.' });
+    return;
   }
-  if (entry.count >= maxPerMin) return false;
-  entry.count += 1;
-  return true;
+
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
+    res.status(401).json({ error: 'Sign in required to use AI forge and anomaly features.' });
+    return;
+  }
+
+  try {
+    const verified = await verifyFirebaseIdToken(token, FIREBASE_PROJECT_ID);
+    res.locals.uid = verified.uid;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired sign-in token.' });
+  }
 }
 
 async function generateWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -104,7 +125,7 @@ function formatGeminiError(err: unknown): { status: number; error: string } {
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
     return {
       status: 503,
-      error: 'Gemini API key is missing or invalid. Check Settings > Secrets.',
+      error: 'Gemini service is currently unavailable.',
     };
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
@@ -121,18 +142,63 @@ function formatGeminiError(err: unknown): { status: number; error: string } {
 
 async function createServer() {
   const app = express();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Security headers middleware
+  const cspHeader = buildContentSecurityPolicy(isProd);
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Content-Security-Policy', cspHeader);
+    if (isProd || req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Strict origin allowlist for /api/* routes (no wildcard with credentials)
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    const host =
+      (typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim()
+        : undefined) || req.headers.host;
+
+    if (!isAllowedOrigin(origin, host, process.env.APP_URL, isProd)) {
+      res.status(403).json({ error: 'Origin not allowed.' });
+      return;
+    }
+
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '32kb' }));
 
-  // Health probe
+  // Minimal health probe (no configuration leakage)
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, geminiConfigured: Boolean(getGeminiClient()) });
+    res.json({ ok: true });
   });
 
   // ---------------------------------------------------------------------------
   // 1. Procedural Relic Generation & Lore (Forge Fusion)
   // ---------------------------------------------------------------------------
-  app.post('/api/gemini/forge-lore', async (req: Request, res: Response) => {
-    if (!checkRateLimit(req, 30)) {
+  app.post('/api/gemini/forge-lore', requireFirebaseAuth, async (req: Request, res: Response) => {
+    if (!checkRateLimit(req, res, 30)) {
       res.status(429).json({ error: 'Too many forge requests. Wait a few seconds.' });
       return;
     }
@@ -140,12 +206,17 @@ async function createServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'Gemini API key is not configured in Settings > Secrets.',
+        error: 'AI forge lore service is currently unavailable.',
       });
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid JSON object payload.' });
+      return;
+    }
+
+    const body = req.body;
     const rawIngredients = Array.isArray(body.ingredients) ? body.ingredients.slice(0, 3) : [];
     if (rawIngredients.length < 2) {
       res.status(400).json({ error: 'Provide at least 2 ingredient relics to fuse.' });
@@ -153,7 +224,7 @@ async function createServer() {
     }
 
     const ingredients = rawIngredients.map((item) => {
-      const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const rec = isPlainObject(item) ? item : {};
       return {
         name: sanitizeText(rec.name, 48) || 'Unknown Relic',
         rarity: sanitizeText(rec.rarity, 16) || 'common',
@@ -241,100 +312,10 @@ async function createServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // 2. The "Rift Entity" (Dynamic AI Commentator)
+  // 2. AI-Generated "Rift Anomalies" (3 Procedurally Balanced Risk-vs-Reward Choices)
   // ---------------------------------------------------------------------------
-  app.post('/api/gemini/rift-commentary', async (req: Request, res: Response) => {
-    if (!checkRateLimit(req, 50)) {
-      res.status(429).json({ error: 'Rift Entity is silent for a moment (rate limit).' });
-      return;
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'Gemini API key is not configured in Settings > Secrets.',
-      });
-      return;
-    }
-
-    const body = req.body as Record<string, unknown>;
-    const rawPersonality = String(body.personality ?? 'snarky');
-    const personality = (PERSONALITIES as readonly string[]).includes(rawPersonality)
-      ? rawPersonality
-      : 'snarky';
-    const rawEvent = String(body.eventType ?? 'beaconOpen');
-    const eventType = (COMMENTARY_EVENTS as readonly string[]).includes(rawEvent)
-      ? rawEvent
-      : 'beaconOpen';
-
-    const wave = Math.max(1, Math.min(999, Number(body.wave) || 1));
-    const zoneDepth = Math.max(1, Math.min(99, Number(body.zoneDepth) || 1));
-    const hp = Math.max(0, Math.min(99, Number(body.hp) || 0));
-    const maxHp = Math.max(1, Math.min(99, Number(body.maxHp) || 5));
-    const satchelCount = Math.max(0, Math.min(20, Number(body.satchelCount) || 0));
-    const relicName = sanitizeText(body.relicName, 48);
-    const detail = sanitizeText(body.detail, 80);
-
-    const personaTone =
-      personality === 'snarky'
-        ? 'witty, dryly sarcastic, razor-sharp arcade announcer who teases greedy runners'
-        : personality === 'cosmic'
-        ? 'ancient, serene yet eerie star-born entity speaking in mythic astronomical metaphors'
-        : 'velvety, menacing, predatory void intelligence delighting in high-stakes hubris';
-
-    const prompt = [
-      `Event: ${eventType}.`,
-      `Run context: Zone ${zoneDepth}, Wave ${wave}, HP ${hp}/${maxHp}, Relics carried: ${satchelCount}${relicName ? `, Relic: ${relicName}` : ''}${detail ? `, Detail: ${detail}` : ''}.`,
-      `Write ONE punchy dialogue line (8 to 20 words, max 120 chars, no quotation marks, no hashtags, no emojis).`,
-    ].join('\n');
-
-    try {
-      const response = await generateWithRetry(() =>
-        ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: prompt,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            systemInstruction: `You are The Rift Entity observing a player inside Relic Rift. Adopt a ${personaTone} voice. Keep every response to one razor-sharp sentence.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                line: {
-                  type: Type.STRING,
-                  description: 'One short dynamic commentator line (8-20 words, max 120 chars).',
-                },
-                mood: {
-                  type: Type.STRING,
-                  enum: ['amused', 'ominous', 'impressed', 'mocking'],
-                },
-              },
-              required: ['line', 'mood'],
-            },
-          },
-        })
-      );
-
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<string, unknown>;
-      const line = sanitizeText(parsed.line, 130);
-      const mood = sanitizeText(parsed.mood, 20) || 'ominous';
-      if (!line) {
-        res.status(502).json({ error: 'Gemini returned empty commentary.' });
-        return;
-      }
-
-      res.json({ line, mood, personality });
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      res.status(formatted.status).json({ error: formatted.error });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // 3. AI-Generated "Rift Anomalies" (3 Procedurally Balanced Risk-vs-Reward Choices)
-  // ---------------------------------------------------------------------------
-  app.post('/api/gemini/rift-anomalies', async (req: Request, res: Response) => {
-    if (!checkRateLimit(req, 35)) {
+  app.post('/api/gemini/rift-anomalies', requireFirebaseAuth, async (req: Request, res: Response) => {
+    if (!checkRateLimit(req, res, 35)) {
       res.status(429).json({ error: 'Anomaly generator rate limit reached.' });
       return;
     }
@@ -342,24 +323,28 @@ async function createServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'Gemini API key is not configured in Settings > Secrets.',
+        error: 'AI anomaly service is currently unavailable.',
       });
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
-    const wave = Math.max(1, Math.min(999, Number(body.wave) || 1));
-    const zoneDepth = Math.max(1, Math.min(99, Number(body.zoneDepth) || 1));
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid JSON object payload.' });
+      return;
+    }
+
+    const body = req.body;
+    const wave = Math.max(1, Math.min(2000, Math.floor(Number(body.wave) || 1)));
+    const zoneDepth = Math.max(1, Math.min(200, Math.floor(Number(body.zoneDepth) || 1)));
     const rawPersonality = String(body.personality ?? 'cosmic');
     const personality = (PERSONALITIES as readonly string[]).includes(rawPersonality)
       ? rawPersonality
       : 'cosmic';
     const dailySeed = sanitizeText(body.dailySeed, 24);
     const activeKeys = Array.isArray(body.activeModifierKeys)
-      ? body.activeModifierKeys.map((k) => sanitizeText(k, 32)).filter(Boolean)
+      ? body.activeModifierKeys.slice(0, 12).map((k) => sanitizeText(k, 32)).filter(Boolean)
       : [];
 
-    // Pick 3 distinct mechanical modifier keys not already active (or rotate cleanly)
     const remaining = ANOMALY_MODIFIER_KEYS.filter((k) => !activeKeys.includes(k));
     const pool = remaining.length >= 3 ? remaining : [...ANOMALY_MODIFIER_KEYS];
     const chosenKeys: string[] = [];
@@ -445,7 +430,7 @@ async function createServer() {
       }
 
       const anomalies = rawList.slice(0, 3).map((item, idx) => {
-        const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const rec = isPlainObject(item) ? item : {};
         const rawKey = String(rec.modifierKey ?? chosenKeys[idx]);
         const modifierKey = (ANOMALY_MODIFIER_KEYS as readonly string[]).includes(rawKey)
           ? rawKey
@@ -467,8 +452,29 @@ async function createServer() {
     }
   });
 
+  // Safe JSON error handler for malformed JSON payloads and unexpected API errors (no stack traces)
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const errObj = err as { status?: number; type?: string } | null;
+    if (errObj && (errObj.type === 'entity.parse.failed' || errObj.status === 400)) {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    if (errObj && errObj.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request payload is too large.' });
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      res.status(500).json({ error: 'Internal server error.' });
+      return;
+    }
+    res.status(500).type('text/plain').send('Internal server error.');
+  });
+
   // Mount Vite middleware in development, static dist in production
-  const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -490,6 +496,6 @@ async function createServer() {
 }
 
 createServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  console.error('Failed to start server:', err instanceof Error ? err.message : 'Startup failure');
   process.exit(1);
 });

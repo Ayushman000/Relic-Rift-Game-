@@ -2,20 +2,14 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Only the latest deployed build of **Relic Rift** is actively supported with security updates.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Built-In Security Safeguards
+
+- Server-side secrets (`GEMINI_API_KEY`) are loaded strictly from environment variables and never shipped in the frontend bundle.
+- Protected `/api/gemini/*` routes require a verified Firebase Auth ID token (`Authorization: Bearer`), enforce strict origin allowlisting, validate request payloads, and apply bounded per-user rate limits.
+- Firestore collections enforce default-deny security rules with owner scoping, atomic trade escrow validation, and cross-checked public rankings.
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+If you discover a security issue, please report it privately to the project maintainer rather than opening a public issue. Include steps to reproduce and affected endpoints or rules so it can be verified and patched promptly.
