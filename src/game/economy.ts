@@ -76,12 +76,25 @@ export function validateListingPrice(rawValue: string): {
   return { valid: true, price: parsed };
 }
 
+function normalizeDisplayNameInput(rawName: string | null | undefined): string {
+  const normalizedWs = String(rawName ?? '').replace(/\s+/g, ' ');
+  const withoutControls = Array.from(normalizedWs)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return false;
+      if ((code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) return false;
+      return true;
+    })
+    .join('');
+  return withoutControls.trim().replace(/\s+/g, ' ');
+}
+
 export function validateDisplayName(rawName: string): {
   valid: boolean;
   name?: string;
   error?: string;
 } {
-  const cleaned = rawName.trim().replace(/\s+/g, ' ');
+  const cleaned = normalizeDisplayNameInput(rawName);
   if (cleaned.length < 2) {
     return { valid: false, error: 'Name must be at least 2 characters.' };
   }
@@ -95,7 +108,7 @@ export function validateDisplayName(rawName: string): {
 }
 
 export function sanitizeDisplayName(rawName: string | null | undefined): string {
-  const cleaned = (rawName ?? '').trim().replace(/\s+/g, ' ');
+  const cleaned = normalizeDisplayNameInput(rawName);
   if (!cleaned) return 'Runner';
   return cleaned.slice(0, ECONOMY_LIMITS.MAX_DISPLAY_NAME_LENGTH);
 }

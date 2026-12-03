@@ -670,6 +670,21 @@ export async function fetchPublicPlayerProfile(uid: string): Promise<PublicPlaye
   }
 }
 
+function normalizeRelicIdList(raw: unknown, maxCount: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const valid: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!isValidEntityId(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    valid.push(trimmed);
+    if (valid.length >= maxCount) break;
+  }
+  return valid;
+}
+
 export async function updateLoadoutOrName(
   uid: string,
   updates: {
@@ -679,10 +694,16 @@ export async function updateLoadoutOrName(
     showcaseRelics?: RelicItem[];
   }
 ): Promise<void> {
+  if (!isValidEntityId(uid)) {
+    throw new Error('Invalid player identifier.');
+  }
+
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
   const leaderboardRef = doc(db, 'leaderboard', uid);
   const publicProfileRef = doc(db, 'profiles', uid);
+  const updatingShowcase =
+    updates.showcaseRelicIds !== undefined || updates.showcaseRelics !== undefined;
 
   try {
     await runTransaction(db, async (tx) => {
@@ -690,18 +711,58 @@ export async function updateLoadoutOrName(
       if (!userSnap.exists()) throw new Error('Player ledger not found.');
       const cur = userSnap.data() as Record<string, unknown>;
 
+      const lbSnap = updates.displayName !== undefined ? await tx.get(leaderboardRef) : null;
+      const profSnap =
+        updates.displayName !== undefined || updatingShowcase
+          ? await tx.get(publicProfileRef)
+          : null;
+
+      const candidateEquipped =
+        updates.equippedRelicIds !== undefined
+          ? normalizeRelicIdList(updates.equippedRelicIds, ECONOMY_LIMITS.MAX_EQUIPPED_RELICS)
+          : normalizeRelicIdList(cur.equippedRelicIds, ECONOMY_LIMITS.MAX_EQUIPPED_RELICS);
+
+      const candidateShowcaseIds = updatingShowcase
+        ? normalizeRelicIdList(
+            updates.showcaseRelicIds ?? updates.showcaseRelics?.map((r) => r.id),
+            ECONOMY_LIMITS.MAX_SHOWCASE_RELICS
+          )
+        : normalizeRelicIdList(cur.showcaseRelicIds, ECONOMY_LIMITS.MAX_SHOWCASE_RELICS);
+
+      // Verify ownership against authoritative Firestore relic documents before writing.
+      const equippedSnaps =
+        updates.equippedRelicIds !== undefined && candidateEquipped.length > 0
+          ? await Promise.all(candidateEquipped.map((id) => tx.get(doc(db, 'relics', id))))
+          : null;
+      const showcaseSnaps =
+        updatingShowcase && candidateShowcaseIds.length > 0
+          ? await Promise.all(candidateShowcaseIds.map((id) => tx.get(doc(db, 'relics', id))))
+          : null;
+
       const nextName =
         updates.displayName !== undefined
           ? sanitizeDisplayName(updates.displayName)
-          : String(cur.displayName);
-      const nextEquipped =
-        updates.equippedRelicIds !== undefined
-          ? updates.equippedRelicIds.slice(0, ECONOMY_LIMITS.MAX_EQUIPPED_RELICS)
-          : ((cur.equippedRelicIds as string[]) ?? []);
-      const nextShowcaseIds =
-        updates.showcaseRelicIds !== undefined
-          ? updates.showcaseRelicIds.slice(0, ECONOMY_LIMITS.MAX_SHOWCASE_RELICS)
-          : ((cur.showcaseRelicIds as string[]) ?? []);
+          : sanitizeDisplayName(String(cur.displayName ?? 'Runner'));
+
+      const nextEquipped = equippedSnaps
+        ? equippedSnaps
+            .filter((s) => s.exists() && s.data()?.ownerId === uid && s.data()?.listed !== true)
+            .map((s) => s.id)
+        : candidateEquipped;
+
+      const verifiedShowcaseSnapshots: ShowcaseRelicSnapshot[] = showcaseSnaps
+        ? showcaseSnaps
+            .filter((s) => s.exists() && s.data()?.ownerId === uid)
+            .map((s) => buildShowcaseSnapshot(mapRelicDoc(s.data() as Record<string, unknown>, s.id)))
+        : updatingShowcase
+          ? []
+          : profSnap?.exists()
+            ? mapPublicProfileDoc(profSnap.data() as Record<string, unknown>, uid).showcaseRelics
+            : [];
+
+      const nextShowcaseIds = updatingShowcase
+        ? verifiedShowcaseSnapshots.map((s) => s.id)
+        : candidateShowcaseIds;
 
       tx.update(userRef, {
         displayName: nextName,
@@ -710,39 +771,31 @@ export async function updateLoadoutOrName(
         updatedAt: serverTimestamp(),
       });
 
-      if (updates.displayName !== undefined) {
-        const lbSnap = await tx.get(leaderboardRef);
-        if (lbSnap.exists()) {
-          tx.update(leaderboardRef, {
-            displayName: nextName,
-            updatedAt: serverTimestamp(),
-          });
-        }
+      if (lbSnap?.exists()) {
+        tx.update(leaderboardRef, {
+          displayName: nextName,
+          updatedAt: serverTimestamp(),
+        });
       }
 
-      if (updates.displayName !== undefined || updates.showcaseRelics !== undefined) {
-        const profSnap = await tx.get(publicProfileRef);
-        const snapshots =
-          updates.showcaseRelics !== undefined
-            ? updates.showcaseRelics.slice(0, 3).map(buildShowcaseSnapshot)
-            : profSnap.exists()
-              ? ((profSnap.data().showcaseRelics as ShowcaseRelicSnapshot[]) ?? [])
-              : [];
-
-        if (profSnap.exists()) {
+      if (updates.displayName !== undefined || updatingShowcase) {
+        if (profSnap?.exists()) {
           tx.update(publicProfileRef, {
             displayName: nextName,
-            showcaseRelics: snapshots,
+            showcaseRelics: verifiedShowcaseSnapshots,
             updatedAt: serverTimestamp(),
           });
         } else {
           tx.set(publicProfileRef, {
             uid,
             displayName: nextName,
-            bestScore: Number(cur.bestScore ?? 0),
-            bestWave: Number(cur.bestWave ?? 0),
-            totalExtractions: Number(cur.totalExtractions ?? 0),
-            showcaseRelics: snapshots,
+            bestScore: Math.min(100_000_000, Math.max(0, Math.floor(Number(cur.bestScore ?? 0) || 0))),
+            bestWave: Math.min(2000, Math.max(0, Math.floor(Number(cur.bestWave ?? 0) || 0))),
+            totalExtractions: Math.min(
+              1_000_000,
+              Math.max(0, Math.floor(Number(cur.totalExtractions ?? 0) || 0))
+            ),
+            showcaseRelics: verifiedShowcaseSnapshots,
             updatedAt: serverTimestamp(),
           });
         }

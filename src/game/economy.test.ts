@@ -13,6 +13,7 @@ import {
   generateSafeId,
   pickDominantAffinity,
   rollOverclockOutcome,
+  sanitizeDisplayName,
   validateDisplayName,
   validateListingPrice,
 } from './economy';
@@ -217,4 +218,11 @@ test('generateSafeId produces valid unique IDs and catalog helpers resist protot
   assert.equal(getRarityMeta('toString').label, 'Common');
   assert.equal(getAffinityMeta('constructor').label, 'Solar');
   assert.equal(formatRelicPerk('__proto__', 10), '+10% Fire Rate');
+
+  assert.equal(sanitizeDisplayName(' \u0000\u202ERift\n  Knight\u2066 '), 'Rift Knight');
+  assert.equal(validateDisplayName('\u0007\u202EA\u202C').valid, false);
+  assert.deepEqual(validateDisplayName('  Clockwork\tFox '), {
+    valid: true,
+    name: 'Clockwork Fox',
+  });
 });
