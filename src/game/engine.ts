@@ -456,6 +456,9 @@ export class RelicRiftEngine {
     if (document.hidden) {
       this.keys.clear();
       this.pointerDown = false;
+      if (this.phase === 'playing') {
+        this.setPhase('paused');
+      }
     }
   };
 

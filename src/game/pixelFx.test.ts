@@ -6,7 +6,23 @@ import {
   PIXEL_FX_COLLECTION,
   computePixelFxAlpha,
   computePixelFxFrameIndex,
+  resolvePixelFxAssetSrc,
 } from './pixelFx';
+
+test('resolvePixelFxAssetSrc adapts leading slashes to Vite baseUrl', () => {
+  assert.equal(
+    resolvePixelFxAssetSrc('/assets/pixel_fx/victory.png', '/'),
+    '/assets/pixel_fx/victory.png'
+  );
+  assert.equal(
+    resolvePixelFxAssetSrc('/assets/pixel_fx/victory.png', './'),
+    './assets/pixel_fx/victory.png'
+  );
+  assert.equal(
+    resolvePixelFxAssetSrc('/assets/pixel_fx/victory.png', '/subpath'),
+    '/subpath/assets/pixel_fx/victory.png'
+  );
+});
 
 test('PIXEL_FX_COLLECTION registers the victory pixel sprite sheet from assets/pixel_fx', () => {
   const victory = PIXEL_FX_COLLECTION.victory;

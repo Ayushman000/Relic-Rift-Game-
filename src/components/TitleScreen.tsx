@@ -32,6 +32,7 @@ import { AffinityBadgeIcon, DustIcon, ShardIcon } from './GameIcons';
 interface TitleScreenProps {
   isSignedIn: boolean;
   authLoading: boolean;
+  portalMode?: boolean;
   profile: UserProfile;
   bonuses: EquippedBonuses;
   muted: boolean;
@@ -67,6 +68,7 @@ function MiniMoveIcon({ moveId, className }: { moveId: SpecialMoveId; className?
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   isSignedIn,
   authLoading,
+  portalMode = false,
   profile,
   bonuses,
   muted,
@@ -115,7 +117,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               Cloud
             </span>
           ) : (
-            <span className="text-[11px] text-slate-400 font-mono ml-1">Practice</span>
+            <span className="text-[11px] text-slate-400 font-mono ml-1">
+              {portalMode ? 'Local' : 'Practice'}
+            </span>
           )}
         </div>
 
@@ -129,26 +133,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
 
-          {isSignedIn ? (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#111827]/92 border border-slate-700/70 text-xs font-semibold text-slate-200 hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={authLoading}
-              onClick={onSignIn}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500/15 border border-amber-500/50 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Sign In to Save &amp; Trade
-            </button>
-          )}
+          {!portalMode &&
+            (isSignedIn ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#111827]/92 border border-slate-700/70 text-xs font-semibold text-slate-200 hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500/15 border border-amber-500/50 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Sign In to Save &amp; Trade
+              </button>
+            ))}
         </div>
       </header>
 

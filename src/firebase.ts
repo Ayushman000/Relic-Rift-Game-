@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { IS_PORTAL_BUILD } from './services/portalSdk';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -100,4 +101,6 @@ async function testConnection() {
   }
 }
 
-testConnection();
+if (!IS_PORTAL_BUILD) {
+  testConnection();
+}

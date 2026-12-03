@@ -59,6 +59,16 @@ import {
   requestRiftAnomalies,
 } from './services/geminiClient';
 import {
+  IS_PORTAL_BUILD,
+  initPortalSdk,
+  notifyGameplayStart,
+  notifyGameplayStop,
+  notifyLoadingFinished,
+  readStorageJson,
+  showMidgameAd,
+  writeStorageJson,
+} from './services/portalSdk';
+import {
   buildShowcaseSnapshot,
   cancelMarketListing,
   claimRunRewards,
@@ -79,6 +89,68 @@ import {
 } from './services/vaultService';
 
 const GUEST_UID = 'guest_runner';
+const LOCAL_VAULT_STORAGE_KEY = 'relic_rift_local_vault_v1';
+
+interface SavedLocalVault {
+  profile: UserProfile;
+  relics: RelicItem[];
+  listings: MarketListing[];
+  trades: TradeReceipt[];
+  dailyRuns: DailyRunEntry[];
+  publicProfiles: Record<string, PublicPlayerProfile>;
+}
+
+function createDefaultGuestProfile(): UserProfile {
+  return {
+    uid: GUEST_UID,
+    displayName: IS_PORTAL_BUILD ? 'Rift Runner' : 'Practice Runner',
+    shards: ECONOMY_LIMITS.STARTER_SHARDS,
+    craftingDust: ECONOMY_LIMITS.STARTER_DUST,
+    bestScore: 0,
+    bestWave: 0,
+    totalRuns: 0,
+    totalExtractions: 0,
+    equippedRelicIds: ['rel_starter_greave_2', 'rel_starter_lode_3', 'rel_starter_flywheel_4'],
+    showcaseRelicIds: ['rel_starter_flywheel_4', 'rel_starter_cog_1'],
+    lastClaimedTradeId: '',
+    lastDailyDate: '',
+    maxUnlockedLevel: 1,
+  };
+}
+
+function loadSavedLocalVault(seed: ReturnType<typeof createPracticeSeedState>): SavedLocalVault {
+  const fallback: SavedLocalVault = {
+    profile: createDefaultGuestProfile(),
+    relics: seed.relics,
+    listings: seed.listings,
+    trades: seed.trades,
+    dailyRuns: seed.dailyRuns,
+    publicProfiles: seed.publicProfiles,
+  };
+
+  const saved = readStorageJson<Partial<SavedLocalVault>>(LOCAL_VAULT_STORAGE_KEY);
+  if (
+    !saved ||
+    !saved.profile ||
+    typeof saved.profile.shards !== 'number' ||
+    typeof saved.profile.maxUnlockedLevel !== 'number' ||
+    !Array.isArray(saved.relics)
+  ) {
+    return fallback;
+  }
+
+  return {
+    profile: { ...fallback.profile, ...saved.profile, uid: GUEST_UID },
+    relics: saved.relics,
+    listings: Array.isArray(saved.listings) ? saved.listings : fallback.listings,
+    trades: Array.isArray(saved.trades) ? saved.trades : fallback.trades,
+    dailyRuns: Array.isArray(saved.dailyRuns) ? saved.dailyRuns : fallback.dailyRuns,
+    publicProfiles:
+      saved.publicProfiles && typeof saved.publicProfiles === 'object'
+        ? saved.publicProfiles
+        : fallback.publicProfiles,
+  };
+}
 
 const INITIAL_HUD: HudSnapshot = {
   hp: 6,
@@ -136,7 +208,7 @@ function AppContent() {
 
   // Auth & Cloud State
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(!IS_PORTAL_BUILD);
   const [cloudProfile, setCloudProfile] = useState<UserProfile | null>(null);
   const [cloudRelics, setCloudRelics] = useState<RelicItem[]>([]);
   const [cloudListings, setCloudListings] = useState<MarketListing[]>([]);
@@ -144,33 +216,20 @@ function AppContent() {
   const [cloudLeaderboard, setCloudLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [cloudDailyRuns, setCloudDailyRuns] = useState<DailyRunEntry[]>([]);
 
-  // Local Practice Mode Seed State
+  // Local / Portal Mode State (persisted safely in localStorage)
   const initialSeed = useMemo(() => createPracticeSeedState(GUEST_UID), []);
-  const [guestProfile, setGuestProfile] = useState<UserProfile>({
-    uid: GUEST_UID,
-    displayName: 'Practice Runner',
-    shards: ECONOMY_LIMITS.STARTER_SHARDS,
-    craftingDust: ECONOMY_LIMITS.STARTER_DUST,
-    bestScore: 0,
-    bestWave: 0,
-    totalRuns: 0,
-    totalExtractions: 0,
-    equippedRelicIds: ['rel_starter_greave_2', 'rel_starter_lode_3', 'rel_starter_flywheel_4'],
-    showcaseRelicIds: ['rel_starter_flywheel_4', 'rel_starter_cog_1'],
-    lastClaimedTradeId: '',
-    lastDailyDate: '',
-    maxUnlockedLevel: 1,
-  });
-  const [guestRelics, setGuestRelics] = useState<RelicItem[]>(initialSeed.relics);
-  const [guestListings, setGuestListings] = useState<MarketListing[]>(initialSeed.listings);
-  const [guestTrades, setGuestTrades] = useState<TradeReceipt[]>(initialSeed.trades);
-  const [guestLeaderboard, setGuestLeaderboard] = useState<LeaderboardEntry[]>(
-    initialSeed.leaderboard
+  const initialLocalVault = useMemo(() => loadSavedLocalVault(initialSeed), [initialSeed]);
+  const [guestProfile, setGuestProfile] = useState<UserProfile>(initialLocalVault.profile);
+  const [guestRelics, setGuestRelics] = useState<RelicItem[]>(initialLocalVault.relics);
+  const [guestListings, setGuestListings] = useState<MarketListing[]>(initialLocalVault.listings);
+  const [guestTrades, setGuestTrades] = useState<TradeReceipt[]>(initialLocalVault.trades);
+  const [guestLeaderboard] = useState<LeaderboardEntry[]>(initialSeed.leaderboard);
+  const [guestDailyRuns, setGuestDailyRuns] = useState<DailyRunEntry[]>(
+    initialLocalVault.dailyRuns
   );
-  const [guestDailyRuns, setGuestDailyRuns] = useState<DailyRunEntry[]>(initialSeed.dailyRuns);
   const [guestPublicProfiles, setGuestPublicProfiles] = useState<
     Record<string, PublicPlayerProfile>
-  >(initialSeed.publicProfiles);
+  >(initialLocalVault.publicProfiles);
 
   // Active Game / UI State
   const [phase, setPhase] = useState<GamePhase>('title');
@@ -221,6 +280,56 @@ function AppContent() {
   // Keep refs fresh so engine callbacks never tear down the canvas
   const userRef = useRef<User | null>(user);
   userRef.current = user;
+  const mutedRef = useRef<boolean>(muted);
+  mutedRef.current = muted;
+  const hasCompletedRunRef = useRef<boolean>(false);
+  const adInFlightRef = useRef<boolean>(false);
+
+  // Persist local/portal progression safely across reloads (Incognito-safe)
+  useEffect(() => {
+    if (isSignedIn) return;
+    writeStorageJson(LOCAL_VAULT_STORAGE_KEY, {
+      profile: guestProfile,
+      relics: guestRelics,
+      listings: guestListings,
+      trades: guestTrades,
+      dailyRuns: guestDailyRuns,
+      publicProfiles: guestPublicProfiles,
+    });
+  }, [
+    isSignedIn,
+    guestProfile,
+    guestRelics,
+    guestListings,
+    guestTrades,
+    guestDailyRuns,
+    guestPublicProfiles,
+  ]);
+
+  // Initialize portal SDK and signal initial load complete
+  useEffect(() => {
+    if (!IS_PORTAL_BUILD) return;
+    void initPortalSdk().then(() => {
+      notifyLoadingFinished();
+    });
+  }, []);
+
+  const isActivelyPlaying =
+    phase === 'playing' &&
+    !vaultOpen &&
+    !inspectOpen &&
+    !levelsOpen &&
+    !beaconContext &&
+    !anomalyChoices;
+
+  useEffect(() => {
+    if (!IS_PORTAL_BUILD) return;
+    if (isActivelyPlaying) {
+      notifyGameplayStart();
+    } else {
+      notifyGameplayStop();
+    }
+  }, [isActivelyPlaying]);
 
   // Mirror phase onto document.body.dataset.state
   useEffect(() => {
@@ -230,6 +339,7 @@ function AppContent() {
   // Handle Run End Settlement
   const handleRunEnd = useCallback(
     async (summary: RunSummary) => {
+      hasCompletedRunRef.current = true;
       const prevMaxBeforeRun = activeMaxUnlockedRef.current;
       setPreviousMaxUnlockedLevel(prevMaxBeforeRun);
       setBeaconContext(null);
@@ -312,8 +422,12 @@ function AppContent() {
   const handleRunEndRef = useRef(handleRunEnd);
   handleRunEndRef.current = handleRunEnd;
 
-  // Auth listener (startup connectivity check runs in firebase.ts)
+  // Auth listener (skipped in standalone portal builds)
   useEffect(() => {
+    if (IS_PORTAL_BUILD) {
+      setAuthLoading(false);
+      return;
+    }
     const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthLoading(false);
@@ -335,7 +449,7 @@ function AppContent() {
 
   // Firestore real-time subscriptions when signed in
   useEffect(() => {
-    if (!user) return;
+    if (IS_PORTAL_BUILD || !user) return;
     const unsubs = [
       subscribeUserProfile(user.uid, (p) => {
         if (p) setCloudProfile(p);
@@ -391,6 +505,28 @@ function AppContent() {
     engineRef.current?.setBackgroundPaused(vaultOpen || inspectOpen || levelsOpen);
   }, [vaultOpen, inspectOpen, levelsOpen]);
 
+  const runWithPortalAdGate = useCallback(async (launchRun: () => void) => {
+    if (IS_PORTAL_BUILD && hasCompletedRunRef.current) {
+      if (adInFlightRef.current) return;
+      adInFlightRef.current = true;
+      try {
+        await showMidgameAd(
+          () => {
+            engineRef.current?.setBackgroundPaused(true);
+            riftAudio.setMuted(true);
+          },
+          () => {
+            riftAudio.setMuted(mutedRef.current);
+            engineRef.current?.setBackgroundPaused(false);
+          }
+        );
+      } finally {
+        adInFlightRef.current = false;
+      }
+    }
+    launchRun();
+  }, []);
+
   const startLevelRun = useCallback(
     (level: number) => {
       const safeLvl = Math.min(activeMaxUnlocked, clampCampaignLevel(level));
@@ -404,16 +540,18 @@ function AppContent() {
       setBeaconContext(null);
       setAnomalyChoices(null);
       setLastRunMode('standard');
-      engineRef.current?.startRun({
-        ownerId: activeProfile.uid,
-        bonuses,
-        bestScore: activeProfile.bestScore,
-        runMode: 'standard',
-        startingLevel: safeLvl,
-        playerLevel: activeMaxUnlocked,
+      void runWithPortalAdGate(() => {
+        engineRef.current?.startRun({
+          ownerId: activeProfile.uid,
+          bonuses,
+          bestScore: activeProfile.bestScore,
+          runMode: 'standard',
+          startingLevel: safeLvl,
+          playerLevel: activeMaxUnlocked,
+        });
       });
     },
-    [activeMaxUnlocked, activeProfile.uid, activeProfile.bestScore, bonuses]
+    [activeMaxUnlocked, activeProfile.uid, activeProfile.bestScore, bonuses, runWithPortalAdGate]
   );
 
   const startStandardRun = useCallback(() => {
@@ -447,15 +585,17 @@ function AppContent() {
     setBeaconContext(null);
     setAnomalyChoices(null);
     setLastRunMode('daily');
-    engineRef.current?.startRun({
-      ownerId: activeProfile.uid,
-      bonuses,
-      bestScore: activeProfile.bestScore,
-      runMode: 'daily',
-      dailyDate,
-      seedCode: dailySeedCode,
-      startingLevel: 1,
-      playerLevel: activeMaxUnlocked,
+    void runWithPortalAdGate(() => {
+      engineRef.current?.startRun({
+        ownerId: activeProfile.uid,
+        bonuses,
+        bestScore: activeProfile.bestScore,
+        runMode: 'daily',
+        dailyDate,
+        seedCode: dailySeedCode,
+        startingLevel: 1,
+        playerLevel: activeMaxUnlocked,
+      });
     });
   };
 
@@ -469,6 +609,11 @@ function AppContent() {
     if (!beaconContext) return;
     setAnomaliesLoading(true);
     const activeKeys = beaconContext.activeAnomalies.map((a) => a.modifierKey);
+    if (IS_PORTAL_BUILD || !userRef.current) {
+      setAnomalyChoices(buildFallbackAnomalies(activeKeys));
+      setAnomaliesLoading(false);
+      return;
+    }
     try {
       const generated = await requestRiftAnomalies({
         wave: beaconContext.wave,
@@ -492,6 +637,7 @@ function AppContent() {
   };
 
   const handleSignIn = async () => {
+    if (IS_PORTAL_BUILD) return;
     try {
       await signInWithPopup(auth, googleProvider);
     } catch {
@@ -750,24 +896,26 @@ function AppContent() {
     let generatedEffectType: RelicItem['activeEffectType'] = 'vacuumTrail';
     let geminiError: string | undefined;
 
-    try {
-      const loreRes = await requestForgeLore({
-        ingredients: selectedRelics.map((r) => ({
-          name: r.name,
-          rarity: r.rarity,
-          affinity: r.affinity,
-          perkType: r.perkType,
-        })),
-        targetRarity: finalRarity,
-        isCorrupted: outcome === 'corrupted',
-        curseLabel: curseInfo?.curseLabel,
-      });
-      generatedName = loreRes.name;
-      generatedLore = loreRes.lore;
-      generatedEffect = loreRes.activeEffect;
-      generatedEffectType = loreRes.activeEffectType;
-    } catch (err) {
-      geminiError = err instanceof Error ? err.message : 'Procedural lore fallback used.';
+    if (!IS_PORTAL_BUILD && userRef.current) {
+      try {
+        const loreRes = await requestForgeLore({
+          ingredients: selectedRelics.map((r) => ({
+            name: r.name,
+            rarity: r.rarity,
+            affinity: r.affinity,
+            perkType: r.perkType,
+          })),
+          targetRarity: finalRarity,
+          isCorrupted: outcome === 'corrupted',
+          curseLabel: curseInfo?.curseLabel,
+        });
+        generatedName = loreRes.name;
+        generatedLore = loreRes.lore;
+        generatedEffect = loreRes.activeEffect;
+        generatedEffectType = loreRes.activeEffectType;
+      } catch (err) {
+        geminiError = err instanceof Error ? err.message : 'Procedural lore fallback used.';
+      }
     }
 
     const forgedRelic = createRelicFromRarity(
@@ -941,6 +1089,7 @@ function AppContent() {
         <TitleScreen
           isSignedIn={isSignedIn}
           authLoading={authLoading}
+          portalMode={IS_PORTAL_BUILD}
           profile={activeProfile}
           bonuses={bonuses}
           muted={muted}
@@ -998,6 +1147,7 @@ function AppContent() {
           previousMaxUnlockedLevel={previousMaxUnlockedLevel}
           currentMaxUnlockedLevel={activeMaxUnlocked}
           isSignedIn={isSignedIn}
+          portalMode={IS_PORTAL_BUILD}
           saving={savingRun}
           saveError={saveRunError}
           onPlayAgain={lastRunMode === 'daily' ? startDailyRun : startStandardRun}
@@ -1032,6 +1182,7 @@ function AppContent() {
         <VaultMarketModal
           initialTab={vaultInitialTab}
           isSignedIn={isSignedIn}
+          portalMode={IS_PORTAL_BUILD}
           profile={activeProfile}
           bonuses={bonuses}
           relics={activeRelics}

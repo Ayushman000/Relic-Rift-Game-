@@ -80,6 +80,7 @@ interface RunSummaryModalProps {
   previousMaxUnlockedLevel: number;
   currentMaxUnlockedLevel: number;
   isSignedIn: boolean;
+  portalMode?: boolean;
   saving: boolean;
   saveError: string | null;
   onPlayAgain: () => void;
@@ -95,6 +96,7 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
   previousMaxUnlockedLevel,
   currentMaxUnlockedLevel,
   isSignedIn,
+  portalMode = false,
   saving,
   saveError,
   onPlayAgain,
@@ -319,6 +321,11 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
                 {summary.runMode === 'daily' ? ' & Daily Leaderboard' : ''}
               </span>
             )
+          ) : portalMode ? (
+            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 text-slate-300">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Progress &amp; relics saved locally in browser storage.</span>
+            </div>
           ) : (
             <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200">
               <span>Saved locally (Practice Mode).</span>

@@ -1,0 +1,243 @@
+export type PortalTarget = 'web' | 'poki' | 'crazygames' | 'itch';
+
+interface PokiSdkApi {
+  init?: () => Promise<void>;
+  gameLoadingFinished?: () => void;
+  gameplayStart?: () => void;
+  gameplayStop?: () => void;
+  commercialBreak?: (onStart?: () => void) => Promise<void>;
+  rewardedBreak?: (onStart?: () => void) => Promise<boolean>;
+}
+
+interface CrazyGamesAdCallbacks {
+  adStarted?: () => void;
+  adFinished?: () => void;
+  adError?: (error?: unknown, errorData?: unknown) => void;
+}
+
+interface CrazyGamesSdkApi {
+  environment?: string;
+  init?: () => Promise<void>;
+  game?: {
+    loadingStart?: () => void;
+    loadingStop?: () => void;
+    gameplayStart?: () => void;
+    gameplayStop?: () => void;
+  };
+  ad?: {
+    requestAd?: (adType: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
+  };
+}
+
+declare global {
+  interface Window {
+    PokiSDK?: PokiSdkApi;
+    CrazyGames?: {
+      SDK?: CrazyGamesSdkApi;
+    };
+  }
+}
+
+export function parsePortalTarget(raw: string | undefined): PortalTarget {
+  const normalized = (raw ?? '').trim().toLowerCase();
+  if (normalized === 'poki' || normalized === 'crazygames' || normalized === 'itch') {
+    return normalized;
+  }
+  return 'web';
+}
+
+const rawPortalEnv =
+  import.meta.env ? import.meta.env.VITE_PORTAL : undefined;
+
+export const PORTAL_TARGET: PortalTarget = parsePortalTarget(rawPortalEnv);
+export const IS_PORTAL_BUILD = PORTAL_TARGET !== 'web';
+
+let initialized = false;
+let initPromise: Promise<void> | null = null;
+let loadingFinishedSent = false;
+let gameplayActive = false;
+
+function isCrazyGamesActive(sdk: CrazyGamesSdkApi | undefined): sdk is CrazyGamesSdkApi {
+  return Boolean(sdk && sdk.environment !== 'disabled');
+}
+
+/**
+ * Initializes the active portal SDK (Poki or CrazyGames v3), falling back
+ * gracefully when blocked by adblockers or run outside the portal domain.
+ */
+export function initPortalSdk(): Promise<void> {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined') {
+    return Promise.resolve();
+  }
+  if (initialized) {
+    return Promise.resolve();
+  }
+  if (initPromise) {
+    return initPromise;
+  }
+
+  initPromise = (async () => {
+    try {
+      if (PORTAL_TARGET === 'poki' && typeof window.PokiSDK?.init === 'function') {
+        await window.PokiSDK.init();
+      } else if (
+        PORTAL_TARGET === 'crazygames' &&
+        typeof window.CrazyGames?.SDK?.init === 'function'
+      ) {
+        await window.CrazyGames.SDK.init();
+      }
+    } catch {
+      // Adblock / offline / non-portal preview fallback
+    } finally {
+      initialized = true;
+    }
+  })();
+
+  return initPromise;
+}
+
+/**
+ * Signals that initial assets and the playable menu are ready.
+ */
+export function notifyLoadingFinished(): void {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined' || loadingFinishedSent) return;
+  loadingFinishedSent = true;
+  try {
+    if (PORTAL_TARGET === 'poki') {
+      window.PokiSDK?.gameLoadingFinished?.();
+    } else if (PORTAL_TARGET === 'crazygames' && isCrazyGamesActive(window.CrazyGames?.SDK)) {
+      window.CrazyGames?.SDK?.game?.loadingStop?.();
+    }
+  } catch {
+    // Ignore SDK errors outside portal runtime
+  }
+}
+
+/**
+ * Reports active gameplay start/resume to the portal SDK (idempotent).
+ */
+export function notifyGameplayStart(): void {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined' || gameplayActive) return;
+  gameplayActive = true;
+  try {
+    if (PORTAL_TARGET === 'poki') {
+      window.PokiSDK?.gameplayStart?.();
+    } else if (PORTAL_TARGET === 'crazygames' && isCrazyGamesActive(window.CrazyGames?.SDK)) {
+      window.CrazyGames?.SDK?.game?.gameplayStart?.();
+    }
+  } catch {
+    // Ignore SDK errors
+  }
+}
+
+/**
+ * Reports gameplay pause/menu/game-over stop to the portal SDK (idempotent).
+ */
+export function notifyGameplayStop(): void {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined' || !gameplayActive) return;
+  gameplayActive = false;
+  try {
+    if (PORTAL_TARGET === 'poki') {
+      window.PokiSDK?.gameplayStop?.();
+    } else if (PORTAL_TARGET === 'crazygames' && isCrazyGamesActive(window.CrazyGames?.SDK)) {
+      window.CrazyGames?.SDK?.game?.gameplayStop?.();
+    }
+  } catch {
+    // Ignore SDK errors
+  }
+}
+
+/**
+ * Triggers a portal midgame/commercial break at a natural transition and always
+ * resolves so gameplay can never soft-lock if ads are unavailable or blocked.
+ */
+export async function showMidgameAd(
+  onAdStart?: () => void,
+  onAdEnd?: () => void
+): Promise<void> {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined') return;
+  await initPortalSdk();
+
+  if (PORTAL_TARGET === 'poki' && typeof window.PokiSDK?.commercialBreak === 'function') {
+    let started = false;
+    try {
+      await Promise.race([
+        window.PokiSDK.commercialBreak(() => {
+          started = true;
+          onAdStart?.();
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 60_000)),
+      ]);
+    } catch {
+      // Proceed on adblock or failure
+    } finally {
+      if (started) {
+        onAdEnd?.();
+      }
+    }
+    return;
+  }
+
+  if (
+    PORTAL_TARGET === 'crazygames' &&
+    isCrazyGamesActive(window.CrazyGames?.SDK) &&
+    typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function'
+  ) {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (didStart: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (didStart) {
+          onAdEnd?.();
+        }
+        resolve();
+      };
+
+      const timer = setTimeout(() => finish(true), 60_000);
+      let adStarted = false;
+      try {
+        window.CrazyGames!.SDK!.ad!.requestAd!('midgame', {
+          adStarted: () => {
+            adStarted = true;
+            onAdStart?.();
+          },
+          adFinished: () => finish(adStarted),
+          adError: () => finish(adStarted),
+        });
+      } catch {
+        finish(adStarted);
+      }
+    });
+  }
+}
+
+export function readStorageJson<T>(key: string, storage?: Pick<Storage, 'getItem'> | null): T | null {
+  try {
+    const target =
+      storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!target) return null;
+    const raw = target.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStorageJson(
+  key: string,
+  value: unknown,
+  storage?: Pick<Storage, 'setItem'> | null
+): boolean {
+  try {
+    const target =
+      storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!target) return false;
+    target.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}

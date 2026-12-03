@@ -37,6 +37,19 @@ export const PIXEL_FX_COLLECTION: Partial<Record<PixelFxKind, PixelFxSpriteAsset
   },
 };
 
+/**
+ * Resolves a root-relative sprite asset path against the active Vite base URL
+ * (`'/'` on web/Vercel or `'./'` on portal iframe builds).
+ */
+export function resolvePixelFxAssetSrc(
+  src: string,
+  baseUrl = import.meta.env ? import.meta.env.BASE_URL : '/'
+): string {
+  if (!src.startsWith('/')) return src;
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return `${normalizedBase}${src.slice(1)}`;
+}
+
 export function computePixelFxFrameIndex(
   elapsed: number,
   duration: number,
@@ -488,7 +501,7 @@ export class PixelFxLibrary {
       if (!asset || this.assetImages[kind]) continue;
       const img = new Image();
       img.decoding = 'async';
-      img.src = asset.src;
+      img.src = resolvePixelFxAssetSrc(asset.src);
       this.assetImages[kind] = img;
     }
   }

@@ -53,6 +53,7 @@ export type VaultTab = 'vault' | 'forge' | 'market' | 'trophy' | 'leaderboard';
 interface VaultMarketModalProps {
   initialTab: VaultTab;
   isSignedIn: boolean;
+  portalMode?: boolean;
   profile: UserProfile;
   bonuses: EquippedBonuses;
   relics: RelicItem[];
@@ -84,6 +85,7 @@ interface VaultMarketModalProps {
 export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
   initialTab,
   isSignedIn,
+  portalMode = false,
   profile,
   bonuses,
   relics,
@@ -368,7 +370,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {!isSignedIn && (
+            {!isSignedIn && !portalMode && (
               <button
                 type="button"
                 onClick={onSignIn}
