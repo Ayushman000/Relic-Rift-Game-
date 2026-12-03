@@ -12,6 +12,8 @@ const GOOGLE_CERTS_URL =
 
 let cachedCerts: CertMap | null = null;
 let cachedCertsExpiresAt = 0;
+let certRefreshInFlight: Promise<CertMap> | null = null;
+let certRefreshBlockedUntil = 0;
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -37,10 +39,20 @@ async function fetchGoogleFirebaseCerts(forceRefresh = false): Promise<CertMap> 
   if (!forceRefresh && cachedCerts && now < cachedCertsExpiresAt) {
     return cachedCerts;
   }
+  if (forceRefresh && (now < certRefreshBlockedUntil || certRefreshInFlight)) {
+    return certRefreshInFlight ?? cachedCerts ?? {};
+  }
 
-  const res = await fetch(GOOGLE_CERTS_URL, {
-    headers: { Accept: 'application/json' },
-  });
+  if (!forceRefresh && certRefreshInFlight) {
+    return certRefreshInFlight;
+  }
+
+  certRefreshBlockedUntil = now + 60_000;
+  certRefreshInFlight = (async () => {
+    const res = await fetch(GOOGLE_CERTS_URL, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5_000),
+    });
   if (!res.ok) {
     throw new Error('Could not load Firebase public verification keys.');
   }
@@ -60,6 +72,13 @@ async function fetchGoogleFirebaseCerts(forceRefresh = false): Promise<CertMap> 
   cachedCerts = certs;
   cachedCertsExpiresAt = now + maxAgeSec * 1000;
   return certs;
+  })();
+
+  try {
+    return await certRefreshInFlight;
+  } finally {
+    certRefreshInFlight = null;
+  }
 }
 
 /**
@@ -98,6 +117,29 @@ export async function verifyFirebaseIdToken(
     throw new Error('Unsupported token algorithm or key id.');
   }
 
+  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+
+  // Validate untrusted claims before key-cache refresh or network work.
+  if (payload.aud !== projectId) {
+    throw new Error('Token audience mismatch.');
+  }
+  if (payload.iss !== expectedIssuer) {
+    throw new Error('Token issuer mismatch.');
+  }
+  if (typeof payload.sub !== 'string' || payload.sub.length < 1 || payload.sub.length > 128) {
+    throw new Error('Invalid token subject.');
+  }
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+    throw new Error('Authentication token expired.');
+  }
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+    throw new Error('Invalid token issued-at timestamp.');
+  }
+  if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
+    throw new Error('Invalid token auth_time timestamp.');
+  }
+
   const kid = header.kid;
   const loadCerts = options?.getCerts ?? fetchGoogleFirebaseCerts;
   let certs = await loadCerts(false);
@@ -119,28 +161,6 @@ export async function verifyFirebaseIdToken(
   const validSig = verifier.verify(pem, signature);
   if (!validSig) {
     throw new Error('Invalid token signature.');
-  }
-
-  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
-  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
-
-  if (payload.aud !== projectId) {
-    throw new Error('Token audience mismatch.');
-  }
-  if (payload.iss !== expectedIssuer) {
-    throw new Error('Token issuer mismatch.');
-  }
-  if (typeof payload.sub !== 'string' || payload.sub.length < 1 || payload.sub.length > 128) {
-    throw new Error('Invalid token subject.');
-  }
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
-    throw new Error('Authentication token expired.');
-  }
-  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
-    throw new Error('Invalid token issued-at timestamp.');
-  }
-  if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
-    throw new Error('Invalid token auth_time timestamp.');
   }
 
   return {

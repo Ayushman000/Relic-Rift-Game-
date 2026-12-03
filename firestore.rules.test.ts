@@ -58,3 +58,13 @@ test('Dirty Dozen guards: bounded shard progression, atomic escrow, and terminal
   assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.shards == get\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.shards - incoming\(\)\.price/);
   assert.match(rulesText, /request\.time/);
 });
+
+test('alert remediations: listing parity, daily server filtering, and purchase/relic bindings', () => {
+  assert.match(rulesText, /listing\.affinity == relic\.affinity/);
+  assert.match(rulesText, /listing\.lore == relic\.lore/);
+  assert.match(rulesText, /listing\.activeEffect == relic\.activeEffect/);
+  assert.match(rulesText, /listing\.curse == relic\.curse/);
+  assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.lastClaimedTradeId == tradeId/);
+  assert.match(rulesText, /incoming\(\)\.origin in \['drop', 'daily'\]/);
+  assert.match(rulesText, /incoming\(\)\.craftingDust <= existing\(\)\.craftingDust/);
+});

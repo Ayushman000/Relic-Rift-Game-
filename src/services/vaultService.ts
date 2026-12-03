@@ -539,9 +539,10 @@ export function subscribeDailyRuns(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'dailyRuns';
-  // Single-field index safe query; filter dailyDate client-side so no custom composite index is needed
+  // Filter the date on the server before ranking entries.
   const q = query(
     collection(db, 'dailyRuns'),
+    where('dailyDate', '==', dailyDate),
     where('score', '>=', 0),
     orderBy('score', 'desc'),
     limit(60)
@@ -551,7 +552,6 @@ export function subscribeDailyRuns(
     (snap) => {
       const entries = snap.docs
         .map((d) => mapDailyRunDoc(d.data() as Record<string, unknown>, d.id))
-        .filter((e) => e.dailyDate === dailyDate)
         .sort(
           (a, b) =>
             b.score - a.score || b.zoneDepth - a.zoneDepth || a.durationSec - b.durationSec
@@ -983,6 +983,7 @@ export async function purchaseMarketListing(
 
       tx.update(buyerRef, {
         shards: currentShards - price,
+        lastClaimedTradeId: listing.id,
         updatedAt: serverTimestamp(),
       });
 
@@ -1211,4 +1212,3 @@ export async function dismantleRelicTransaction(
     handleFirestoreError(error, OperationType.DELETE, `relics/${relic.id}`);
   }
 }
-

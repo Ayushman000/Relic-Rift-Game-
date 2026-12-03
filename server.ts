@@ -84,6 +84,11 @@ function checkRateLimit(req: Request, res: Response, maxPerMin = 35): boolean {
   return rateLimiter.allow(key, maxPerMin);
 }
 
+function checkUnauthenticatedRateLimit(req: Request, res: Response, maxPerMin: number): boolean {
+  const ip = req.ip || req.socket.remoteAddress || 'local';
+  return rateLimiter.allow(`ip:${ip}`, maxPerMin);
+}
+
 async function requireFirebaseAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
     res.status(503).json({ error: 'Authentication service is not configured.' });
@@ -190,6 +195,15 @@ async function createServer() {
 
   app.use(express.json({ limit: '32kb' }));
 
+  // Rate-limit AI endpoints before authentication so unauthenticated callers
+  // cannot trigger verification or outbound model work.
+  app.use('/api/gemini', rateLimit({
+    windowMs: 60_000,
+    limit: 35,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  }));
+
   // Minimal health probe (no configuration leakage)
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -198,7 +212,16 @@ async function createServer() {
   // ---------------------------------------------------------------------------
   // 1. Procedural Relic Generation & Lore (Forge Fusion)
   // ---------------------------------------------------------------------------
-  app.post('/api/gemini/forge-lore', requireFirebaseAuth, async (req: Request, res: Response) => {
+  app.post('/api/gemini/forge-lore',
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!checkUnauthenticatedRateLimit(req, res, 30)) {
+        res.status(429).json({ error: 'Too many forge requests. Wait a few seconds.' });
+        return;
+      }
+      next();
+    },
+    requireFirebaseAuth,
+    async (req: Request, res: Response) => {
     if (!checkRateLimit(req, res, 30)) {
       res.status(429).json({ error: 'Too many forge requests. Wait a few seconds.' });
       return;
@@ -315,7 +338,16 @@ async function createServer() {
   // ---------------------------------------------------------------------------
   // 2. AI-Generated "Rift Anomalies" (3 Procedurally Balanced Risk-vs-Reward Choices)
   // ---------------------------------------------------------------------------
-  app.post('/api/gemini/rift-anomalies', requireFirebaseAuth, async (req: Request, res: Response) => {
+  app.post('/api/gemini/rift-anomalies',
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!checkUnauthenticatedRateLimit(req, res, 35)) {
+        res.status(429).json({ error: 'Anomaly generator rate limit reached.' });
+        return;
+      }
+      next();
+    },
+    requireFirebaseAuth,
+    async (req: Request, res: Response) => {
     if (!checkRateLimit(req, res, 35)) {
       res.status(429).json({ error: 'Anomaly generator rate limit reached.' });
       return;

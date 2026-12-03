@@ -105,6 +105,10 @@ service cloud.firestore {
       return listing.relicName == relic.name
         && listing.templateId == relic.templateId
         && listing.rarity == relic.rarity
+        && listing.affinity == relic.affinity
+        && listing.lore == relic.lore
+        && listing.activeEffect == relic.activeEffect
+        && listing.curse == relic.curse
         && listing.perkType == relic.perkType
         && listing.perkValue == relic.perkValue
         && listing.powerRating == relic.powerRating
@@ -234,6 +238,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'relicId', 'sellerId', 'sellerName', 'relicName', 'templateId',
           'rarity', 'perkType', 'perkValue', 'powerRating', 'serialNumber',
+          'affinity', 'lore', 'activeEffect', 'curse',
           'price', 'marketFee', 'sellerPayout', 'status', 'buyerId',
           'createdAt', 'updatedAt'
         ])
@@ -349,6 +354,13 @@ service cloud.firestore {
             && incoming().totalRuns == existing().totalRuns + 1
             && incoming().totalExtractions >= existing().totalExtractions
             && incoming().totalExtractions <= existing().totalExtractions + 1
+            && (!('lastDailyDate' in incoming()) || incoming().lastDailyDate == existing().lastDailyDate)
+            && (
+              'lastDailyDate' in incoming()
+              && incoming().lastDailyDate != existing().lastDailyDate
+              && getAfter(/databases/$(database)/documents/dailyRuns/$(incoming().lastDailyDate + '_' + request.auth.uid)).data.dailyDate == incoming().lastDailyDate
+              && getAfter(/databases/$(database)/documents/dailyRuns/$(incoming().lastDailyDate + '_' + request.auth.uid)).data.uid == request.auth.uid
+            )
             && (
               !('maxUnlockedLevel' in incoming())
               || (
@@ -360,18 +372,17 @@ service cloud.firestore {
           ||
           // Action 3: Spend shards and/or craftingDust (Forge Fusion, Overclocked Catalyst, or Market Buy)
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'craftingDust', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'craftingDust', 'lastClaimedTradeId', 'updatedAt'])
             && incoming().shards <= existing().shards
             && (
               !('craftingDust' in incoming())
-              || (
-                (!('craftingDust' in existing()) && incoming().craftingDust <= 280)
-                || ('craftingDust' in existing() && incoming().craftingDust <= existing().craftingDust + 240)
-              )
+              || (!('craftingDust' in existing()) && incoming().craftingDust == 0)
+              || ('craftingDust' in existing() && incoming().craftingDust <= existing().craftingDust)
             )
             && (
               incoming().shards < existing().shards
               || ('craftingDust' in incoming() && (!('craftingDust' in existing()) || incoming().craftingDust != existing().craftingDust))
+              || incoming().lastClaimedTradeId != existing().lastClaimedTradeId
             )
           )
           ||
@@ -473,7 +484,8 @@ service cloud.firestore {
         && incoming().id == runId
         && runId == incoming().dailyDate + '_' + request.auth.uid
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyDate == incoming().dailyDate;
     }
 
     // =========================================================================
@@ -496,7 +508,25 @@ service cloud.firestore {
         && incoming().listingId == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (
+          (incoming().origin in ['drop', 'daily']
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalRuns
+              == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalRuns + 1)
+          ||
+          (incoming().origin == 'forge'
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards
+              <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.craftingDust
+              <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.craftingDust)
+          ||
+          (incoming().origin == 'starter'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalRuns == 0)
+          ||
+          (incoming().origin == 'guardian'
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalExtractions
+              == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalExtractions + 1)
+        );
 
       allow update: if isVerifiedSignedIn()
         && isValidId(relicId)
@@ -661,6 +691,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/listings/$(tradeId)).data.marketFee == incoming().marketFee
         && get(/databases/$(database)/documents/listings/$(tradeId)).data.sellerPayout == incoming().sellerPayout
         && getAfter(/databases/$(database)/documents/listings/$(tradeId)).data.status == 'sold'
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastClaimedTradeId == tradeId
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.shards - incoming().price;
 
       allow update: if isVerifiedSignedIn()
