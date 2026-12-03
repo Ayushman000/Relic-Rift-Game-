@@ -291,6 +291,29 @@ test('isAllowedOrigin resists Host spoofing when APP_URL is configured and block
     isAllowedOrigin('https://example.com', 'example.com', 'MY_APP_URL', true),
     true
   );
+  // Vercel platform origins are allowed alongside configured APP_URL while blocking external origins
+  assert.equal(
+    isAllowedOrigin(
+      'https://relic-rift-git-feat.vercel.app',
+      'relic-rift-git-feat.vercel.app',
+      'https://relic-rift.vercel.app',
+      true,
+      'same-origin',
+      ['https://relic-rift-git-feat.vercel.app']
+    ),
+    true
+  );
+  assert.equal(
+    isAllowedOrigin(
+      'https://evil.example',
+      'relic-rift-git-feat.vercel.app',
+      'https://relic-rift.vercel.app',
+      true,
+      'cross-site',
+      ['https://relic-rift-git-feat.vercel.app']
+    ),
+    false
+  );
   assert.equal(isPlainObject(new Date()), false);
 });
 

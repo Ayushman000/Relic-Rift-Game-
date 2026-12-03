@@ -298,7 +298,8 @@ export function isAllowedOrigin(
   requestHost: string | undefined,
   appUrl: string | undefined,
   isProd: boolean,
-  secFetchSite?: string | undefined
+  secFetchSite?: string | undefined,
+  extraAllowedOrigins?: readonly string[]
 ): boolean {
   // Same-origin non-CORS or server-to-server requests omit Origin,
   // unless the browser explicitly marks the request as cross-site.
@@ -313,6 +314,15 @@ export function isAllowedOrigin(
   const configuredOrigin = normalizeOrigin(appUrl);
   if (configuredOrigin) {
     allowlist.add(configuredOrigin);
+  }
+
+  if (extraAllowedOrigins) {
+    for (const candidate of extraAllowedOrigins) {
+      const normalized = normalizeOrigin(candidate);
+      if (normalized) {
+        allowlist.add(normalized);
+      }
+    }
   }
 
   // In production when APP_URL is configured, rely on the configured origin rather
