@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   parsePortalTarget,
   readStorageJson,
+  showRewardedAd,
+  supportsRewardedAds,
   writeStorageJson,
 } from './portalSdk';
 
@@ -13,6 +15,17 @@ test('parsePortalTarget recognizes valid portal targets and defaults to web', ()
   assert.equal(parsePortalTarget('poki'), 'poki');
   assert.equal(parsePortalTarget('  CrazyGames '), 'crazygames');
   assert.equal(parsePortalTarget('ITCH'), 'itch');
+});
+
+test('supportsRewardedAds enables rewarded breaks only on portals with rewarded SDK support', () => {
+  assert.equal(supportsRewardedAds('poki'), true);
+  assert.equal(supportsRewardedAds('crazygames'), true);
+  assert.equal(supportsRewardedAds('itch'), false);
+  assert.equal(supportsRewardedAds('web'), false);
+});
+
+test('showRewardedAd resolves false outside portal browser environments', async () => {
+  assert.equal(await showRewardedAd(), false);
 });
 
 test('readStorageJson and writeStorageJson safely handle Incognito errors and invalid JSON', () => {

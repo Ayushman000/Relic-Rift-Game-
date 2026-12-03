@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,6 +24,10 @@ import {
 import { getStageConfig } from '../game/stages';
 import { RunSummary } from '../game/types';
 import { RelicGlyph, ShardIcon } from './GameIcons';
+import {
+  PORTAL_REWARDED_DUST,
+  PORTAL_REWARDED_SHARDS,
+} from '../services/portalSdk';
 
 interface PauseModalProps {
   onResume: () => void;
@@ -81,6 +85,7 @@ interface RunSummaryModalProps {
   currentMaxUnlockedLevel: number;
   isSignedIn: boolean;
   portalMode?: boolean;
+  rewardedAdsEnabled?: boolean;
   saving: boolean;
   saveError: string | null;
   onPlayAgain: () => void;
@@ -89,6 +94,7 @@ interface RunSummaryModalProps {
   onOpenVault: () => void;
   onReturnTitle: () => void;
   onSignIn: () => void;
+  onWatchRewardedSupply?: () => Promise<boolean>;
 }
 
 export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
@@ -97,6 +103,7 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
   currentMaxUnlockedLevel,
   isSignedIn,
   portalMode = false,
+  rewardedAdsEnabled = false,
   saving,
   saveError,
   onPlayAgain,
@@ -105,7 +112,37 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
   onOpenVault,
   onReturnTitle,
   onSignIn,
+  onWatchRewardedSupply,
 }) => {
+  const [rewardAdBusy, setRewardAdBusy] = useState(false);
+  const [rewardClaimed, setRewardClaimed] = useState(false);
+  const [rewardStatusMsg, setRewardStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRewardAdBusy(false);
+    setRewardClaimed(false);
+    setRewardStatusMsg(null);
+  }, [summary]);
+
+  const handleWatchRewardedAd = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    if (!onWatchRewardedSupply || rewardAdBusy || rewardClaimed) return;
+    setRewardAdBusy(true);
+    setRewardStatusMsg(null);
+    try {
+      const granted = await onWatchRewardedSupply();
+      if (granted) {
+        setRewardClaimed(true);
+        setRewardStatusMsg(
+          `Bonus Supply claimed: +${PORTAL_REWARDED_SHARDS} Shards & +${PORTAL_REWARDED_DUST} Dust!`
+        );
+      } else {
+        setRewardStatusMsg('Rewarded ad skipped or unavailable right now.');
+      }
+    } finally {
+      setRewardAdBusy(false);
+    }
+  };
   const extracted = summary.outcome === 'extracted';
   const prevMax = clampCampaignLevel(previousMaxUnlockedLevel);
   const effectiveNewMax = clampCampaignLevel(
@@ -301,6 +338,32 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Optional Rewarded Video Supply Drop */}
+        {rewardedAdsEnabled && onWatchRewardedSupply && (
+          <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-display font-bold text-amber-200">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                Bonus Supply Drop
+              </div>
+              <p className="text-[11px] font-mono text-slate-300 mt-0.5">
+                {rewardStatusMsg ??
+                  `Watch a short video ad for +${PORTAL_REWARDED_SHARDS} Shards & +${PORTAL_REWARDED_DUST} Dust.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="run-rewarded-ad-btn"
+              disabled={rewardAdBusy || rewardClaimed}
+              onClick={handleWatchRewardedAd}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-display font-bold text-xs cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              {rewardClaimed ? 'Claimed' : rewardAdBusy ? 'Loading Ad...' : 'Watch Ad'}
+            </button>
+          </div>
+        )}
 
         {/* Cloud Save Status */}
         <div className="mt-3 text-xs font-mono">

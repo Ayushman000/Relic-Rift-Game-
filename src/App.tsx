@@ -64,8 +64,12 @@ import {
   notifyGameplayStart,
   notifyGameplayStop,
   notifyLoadingFinished,
+  PORTAL_REWARDED_DUST,
+  PORTAL_REWARDED_SHARDS,
   readStorageJson,
   showMidgameAd,
+  showRewardedAd,
+  supportsRewardedAds,
   writeStorageJson,
 } from './services/portalSdk';
 import {
@@ -254,6 +258,7 @@ function AppContent() {
   const [inspectOpen, setInspectOpen] = useState(false);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [inspectedProfile, setInspectedProfile] = useState<PublicPlayerProfile | null>(null);
+  const [adPlaying, setAdPlaying] = useState(false);
 
   // Derived active state (Cloud vs Practice)
   const isSignedIn = Boolean(user);
@@ -284,6 +289,8 @@ function AppContent() {
   mutedRef.current = muted;
   const hasCompletedRunRef = useRef<boolean>(false);
   const adInFlightRef = useRef<boolean>(false);
+  const modalPausedRef = useRef<boolean>(false);
+  modalPausedRef.current = vaultOpen || inspectOpen || levelsOpen;
 
   // Persist local/portal progression safely across reloads (Incognito-safe)
   useEffect(() => {
@@ -502,30 +509,92 @@ function AppContent() {
   }, [initialSeed.relics]);
 
   useEffect(() => {
-    engineRef.current?.setBackgroundPaused(vaultOpen || inspectOpen || levelsOpen);
-  }, [vaultOpen, inspectOpen, levelsOpen]);
+    engineRef.current?.setBackgroundPaused(vaultOpen || inspectOpen || levelsOpen || adPlaying);
+  }, [vaultOpen, inspectOpen, levelsOpen, adPlaying]);
 
-  const runWithPortalAdGate = useCallback(async (launchRun: () => void) => {
-    if (IS_PORTAL_BUILD && hasCompletedRunRef.current) {
-      if (adInFlightRef.current) return;
+  // Prevent Space/Enter/movement controls from interrupting active portal ads
+  useEffect(() => {
+    if (!adPlaying) return;
+    const blockInputDuringAd = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', blockInputDuringAd, true);
+    return () => {
+      window.removeEventListener('keydown', blockInputDuringAd, true);
+    };
+  }, [adPlaying]);
+
+  const executePortalAdBreak = useCallback(
+    async <T,>(runBreak: (onStart: () => void, onEnd: () => void) => Promise<T>): Promise<T | null> => {
+      if (adInFlightRef.current) return null;
       adInFlightRef.current = true;
-      try {
-        await showMidgameAd(
-          () => {
-            engineRef.current?.setBackgroundPaused(true);
-            riftAudio.setMuted(true);
-          },
-          () => {
-            riftAudio.setMuted(mutedRef.current);
-            engineRef.current?.setBackgroundPaused(false);
+      setAdPlaying(true);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      engineRef.current?.setBackgroundPaused(true);
+      riftAudio.setMuted(true);
+
+      const handleStart = () => {
+        engineRef.current?.setBackgroundPaused(true);
+        riftAudio.setMuted(true);
+        if (
+          typeof document !== 'undefined' &&
+          document.pointerLockElement &&
+          typeof document.exitPointerLock === 'function'
+        ) {
+          try {
+            document.exitPointerLock();
+          } catch {
+            // Ignore pointer lock exit errors
           }
-        );
+        }
+      };
+
+      try {
+        return await runBreak(handleStart, () => {
+          // Restored reliably in finally
+        });
       } finally {
+        riftAudio.setMuted(mutedRef.current);
+        engineRef.current?.setBackgroundPaused(modalPausedRef.current);
+        setAdPlaying(false);
         adInFlightRef.current = false;
       }
-    }
-    launchRun();
-  }, []);
+    },
+    []
+  );
+
+  const runWithPortalAdGate = useCallback(
+    async (launchRun: () => void) => {
+      if (IS_PORTAL_BUILD && hasCompletedRunRef.current) {
+        await executePortalAdBreak((onStart, onEnd) => showMidgameAd(onStart, onEnd));
+      }
+      launchRun();
+    },
+    [executePortalAdBreak]
+  );
+
+  const rewardedAdsEnabled = IS_PORTAL_BUILD && supportsRewardedAds();
+
+  const handleWatchRewardedSupply = useCallback(async (): Promise<boolean> => {
+    if (!rewardedAdsEnabled) return false;
+    const granted = await executePortalAdBreak((onStart, onEnd) =>
+      showRewardedAd(onStart, onEnd)
+    );
+    if (!granted) return false;
+
+    setGuestProfile((prev) => ({
+      ...prev,
+      shards: prev.shards + PORTAL_REWARDED_SHARDS,
+      craftingDust: prev.craftingDust + PORTAL_REWARDED_DUST,
+    }));
+    riftAudio.playForge('upgraded');
+    return true;
+  }, [executePortalAdBreak, rewardedAdsEnabled]);
 
   const startLevelRun = useCallback(
     (level: number) => {
@@ -1149,8 +1218,10 @@ function AppContent() {
           currentMaxUnlockedLevel={activeMaxUnlocked}
           isSignedIn={isSignedIn}
           portalMode={IS_PORTAL_BUILD}
+          rewardedAdsEnabled={rewardedAdsEnabled}
           saving={savingRun}
           saveError={saveRunError}
+          onWatchRewardedSupply={handleWatchRewardedSupply}
           onPlayAgain={lastRunMode === 'daily' ? startDailyRun : startStandardRun}
           onPlayNextLevel={(nextLvl) => startLevelRun(nextLvl)}
           onOpenLevels={() => {
@@ -1184,6 +1255,8 @@ function AppContent() {
           initialTab={vaultInitialTab}
           isSignedIn={isSignedIn}
           portalMode={IS_PORTAL_BUILD}
+          rewardedAdsEnabled={rewardedAdsEnabled}
+          onWatchRewardedSupply={handleWatchRewardedSupply}
           profile={activeProfile}
           bonuses={bonuses}
           relics={activeRelics}
@@ -1217,6 +1290,16 @@ function AppContent() {
           loading={inspectLoading}
           onClose={() => setInspectOpen(false)}
         />
+      )}
+
+      {/* Shield overlay while a portal video ad is playing */}
+      {adPlaying && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 text-slate-200 font-mono text-xs"
+          aria-live="polite"
+        >
+          Ad break in progress...
+        </div>
       )}
     </div>
   );

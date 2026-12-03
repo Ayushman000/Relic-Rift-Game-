@@ -600,6 +600,9 @@ export class RelicRiftEngine {
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
+    if (this.backgroundPaused) {
+      return;
+    }
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
       return;
@@ -1235,7 +1238,10 @@ export class RelicRiftEngine {
 
   public setBackgroundPaused(paused: boolean) {
     this.backgroundPaused = paused;
-    if (!paused) {
+    if (paused) {
+      this.keys.clear();
+      this.pointerDown = false;
+    } else {
       this.lastTimestamp = 0;
       this.render();
     }

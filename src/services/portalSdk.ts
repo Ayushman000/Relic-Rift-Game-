@@ -147,6 +147,47 @@ export function notifyGameplayStop(): void {
   }
 }
 
+export const PORTAL_REWARDED_SHARDS = 100;
+export const PORTAL_REWARDED_DUST = 15;
+
+export function supportsRewardedAds(target: PortalTarget = PORTAL_TARGET): boolean {
+  return target === 'poki' || target === 'crazygames';
+}
+
+function runCrazyGamesAd(
+  adType: 'midgame' | 'rewarded',
+  onAdStart?: () => void,
+  onAdEnd?: () => void
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (didStart: boolean, rewarded: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (didStart) {
+        onAdEnd?.();
+      }
+      resolve(rewarded);
+    };
+
+    const timer = setTimeout(() => finish(true, false), 90_000);
+    let adStarted = false;
+    try {
+      window.CrazyGames!.SDK!.ad!.requestAd!(adType, {
+        adStarted: () => {
+          adStarted = true;
+          onAdStart?.();
+        },
+        adFinished: () => finish(adStarted, true),
+        adError: () => finish(adStarted, false),
+      });
+    } catch {
+      finish(adStarted, false);
+    }
+  });
+}
+
 /**
  * Triggers a portal midgame/commercial break at a natural transition and always
  * resolves so gameplay can never soft-lock if ads are unavailable or blocked.
@@ -183,34 +224,50 @@ export async function showMidgameAd(
     isCrazyGamesActive(window.CrazyGames?.SDK) &&
     typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function'
   ) {
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = (didStart: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (didStart) {
-          onAdEnd?.();
-        }
-        resolve();
-      };
-
-      const timer = setTimeout(() => finish(true), 60_000);
-      let adStarted = false;
-      try {
-        window.CrazyGames!.SDK!.ad!.requestAd!('midgame', {
-          adStarted: () => {
-            adStarted = true;
-            onAdStart?.();
-          },
-          adFinished: () => finish(adStarted),
-          adError: () => finish(adStarted),
-        });
-      } catch {
-        finish(adStarted);
-      }
-    });
+    await runCrazyGamesAd('midgame', onAdStart, onAdEnd);
   }
+}
+
+/**
+ * Triggers an opt-in rewarded ad break on explicit player request and returns
+ * true only when the portal SDK confirms the user completed the ad.
+ */
+export async function showRewardedAd(
+  onAdStart?: () => void,
+  onAdEnd?: () => void
+): Promise<boolean> {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined') return false;
+  await initPortalSdk();
+
+  if (PORTAL_TARGET === 'poki' && typeof window.PokiSDK?.rewardedBreak === 'function') {
+    let started = false;
+    try {
+      const completed = await Promise.race([
+        window.PokiSDK.rewardedBreak(() => {
+          started = true;
+          onAdStart?.();
+        }),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 120_000)),
+      ]);
+      return completed === true;
+    } catch {
+      return false;
+    } finally {
+      if (started) {
+        onAdEnd?.();
+      }
+    }
+  }
+
+  if (
+    PORTAL_TARGET === 'crazygames' &&
+    isCrazyGamesActive(window.CrazyGames?.SDK) &&
+    typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function'
+  ) {
+    return await runCrazyGamesAd('rewarded', onAdStart, onAdEnd);
+  }
+
+  return false;
 }
 
 export function readStorageJson<T>(key: string, storage?: Pick<Storage, 'getItem'> | null): T | null {

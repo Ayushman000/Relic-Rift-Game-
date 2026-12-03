@@ -47,6 +47,10 @@ import {
   UserProfile,
 } from '../game/types';
 import { AffinityBadgeIcon, DustIcon, RelicGlyph, ShardIcon } from './GameIcons';
+import {
+  PORTAL_REWARDED_DUST,
+  PORTAL_REWARDED_SHARDS,
+} from '../services/portalSdk';
 
 export type VaultTab = 'vault' | 'forge' | 'market' | 'trophy' | 'leaderboard';
 
@@ -54,6 +58,7 @@ interface VaultMarketModalProps {
   initialTab: VaultTab;
   isSignedIn: boolean;
   portalMode?: boolean;
+  rewardedAdsEnabled?: boolean;
   profile: UserProfile;
   bonuses: EquippedBonuses;
   relics: RelicItem[];
@@ -80,12 +85,14 @@ interface VaultMarketModalProps {
   ) => Promise<ForgeExecutionResult>;
   onDismantleRelic: (relic: RelicItem) => Promise<{ dustGained: number }>;
   onInspectPlayer: (uid: string, fallbackName: string) => void;
+  onWatchRewardedSupply?: () => Promise<boolean>;
 }
 
 export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
   initialTab,
   isSignedIn,
   portalMode = false,
+  rewardedAdsEnabled = false,
   profile,
   bonuses,
   relics,
@@ -109,6 +116,7 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
   onFuseRelics,
   onDismantleRelic,
   onInspectPlayer,
+  onWatchRewardedSupply,
 }) => {
   const [tab, setTab] = useState<VaultTab>(initialTab);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -370,6 +378,39 @@ export const VaultMarketModal: React.FC<VaultMarketModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {rewardedAdsEnabled && onWatchRewardedSupply && (
+              <button
+                type="button"
+                data-testid="vault-rewarded-ad-btn"
+                disabled={Boolean(busyMessage)}
+                onClick={async (e) => {
+                  e.currentTarget.blur();
+                  if (busyMessage) return;
+                  setFeedback(null);
+                  setBusyMessage('Playing rewarded ad...');
+                  try {
+                    const granted = await onWatchRewardedSupply();
+                    setFeedback(
+                      granted
+                        ? {
+                            type: 'ok',
+                            text: `Supply Cache claimed: +${PORTAL_REWARDED_SHARDS} Shards & +${PORTAL_REWARDED_DUST} Dust!`,
+                          }
+                        : {
+                            type: 'err',
+                            text: 'Rewarded ad was skipped or unavailable right now.',
+                          }
+                    );
+                  } finally {
+                    setBusyMessage(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-xs font-semibold text-amber-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                Watch Ad: +{PORTAL_REWARDED_SHARDS} Shards
+              </button>
+            )}
             {!isSignedIn && !portalMode && (
               <button
                 type="button"
