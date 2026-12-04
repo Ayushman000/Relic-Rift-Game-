@@ -23,7 +23,8 @@ test('parsePortalTarget recognizes valid portal targets and defaults to web', ()
 
 test('supportsRewardedAds enables rewarded breaks only on portals with rewarded SDK support', () => {
   assert.equal(supportsRewardedAds('poki'), true);
-  assert.equal(supportsRewardedAds('crazygames'), true);
+  assert.equal(supportsRewardedAds('crazygames', false), false);
+  assert.equal(supportsRewardedAds('crazygames', true), true);
   assert.equal(supportsRewardedAds('itch'), false);
   assert.equal(supportsRewardedAds('web'), false);
 });

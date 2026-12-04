@@ -9,6 +9,7 @@
     "build": "vite build",
     "build:poki": "node scripts/package-portal.mjs poki",
     "build:crazygames": "node scripts/package-portal.mjs crazygames",
+    "build:crazygames:full": "VITE_CRAZYGAMES_FULL_ADS=true node scripts/package-portal.mjs crazygames",
     "build:itch": "node scripts/package-portal.mjs itch",
     "build:portals": "node scripts/package-portal.mjs poki crazygames itch",
     "preview": "vite preview",

@@ -387,7 +387,8 @@ function AppContent() {
     !inspectOpen &&
     !levelsOpen &&
     !beaconContext &&
-    !anomalyChoices;
+    !anomalyChoices &&
+    !adPlaying;
 
   useEffect(() => {
     if (!IS_PORTAL_BUILD) return;
@@ -605,7 +606,6 @@ function AppContent() {
         document.activeElement.blur();
       }
       engineRef.current?.setBackgroundPaused(true);
-      riftAudio.setMuted(true);
 
       const handleStart = () => {
         engineRef.current?.setBackgroundPaused(true);

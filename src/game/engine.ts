@@ -425,6 +425,7 @@ export class RelicRiftEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('wheel', this.handleWindowWheel, { passive: false });
     window.addEventListener('blur', this.handleWindowBlur);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.addEventListener('mousemove', this.handleMouseMove);
@@ -440,6 +441,7 @@ export class RelicRiftEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('wheel', this.handleWindowWheel);
     window.removeEventListener('blur', this.handleWindowBlur);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('mousemove', this.handleMouseMove);
@@ -447,9 +449,20 @@ export class RelicRiftEngine {
     window.removeEventListener('mouseup', this.handleMouseUp);
   }
 
+  private handleWindowWheel = (e: WheelEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.('.overflow-y-auto, .overflow-auto')) {
+      return;
+    }
+    e.preventDefault();
+  };
+
   private handleWindowBlur = () => {
     this.keys.clear();
     this.pointerDown = false;
+    if (this.phase === 'playing' && !this.backgroundPaused) {
+      this.setPhase('paused');
+    }
   };
 
   private handleVisibilityChange = () => {
@@ -615,7 +628,7 @@ export class RelicRiftEngine {
       code === 'ArrowRight' ||
       code === 'Space'
     ) {
-      if (this.phase === 'playing') {
+      if (this.phase === 'playing' || code !== 'Space' || target?.tagName !== 'BUTTON') {
         e.preventDefault();
       }
     }

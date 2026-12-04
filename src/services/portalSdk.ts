@@ -41,6 +41,7 @@ interface CrazyGamesSdkApi {
   };
   ad?: {
     requestAd?: (adType: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
+    hasAdblock?: () => Promise<boolean>;
   };
 }
 
@@ -66,6 +67,9 @@ const rawPortalEnv =
 
 export const PORTAL_TARGET: PortalTarget = parsePortalTarget(rawPortalEnv);
 export const IS_PORTAL_BUILD = PORTAL_TARGET !== 'web';
+export const CRAZYGAMES_FULL_ADS =
+  (import.meta.env ? import.meta.env.VITE_CRAZYGAMES_FULL_ADS : undefined)?.trim().toLowerCase() ===
+  'true';
 
 let initialized = false;
 let initPromise: Promise<void> | null = null;
@@ -249,8 +253,13 @@ export function writePortalCloudJson(
 export const PORTAL_REWARDED_SHARDS = 100;
 export const PORTAL_REWARDED_DUST = 15;
 
-export function supportsRewardedAds(target: PortalTarget = PORTAL_TARGET): boolean {
-  return target === 'poki' || target === 'crazygames';
+export function supportsRewardedAds(
+  target: PortalTarget = PORTAL_TARGET,
+  crazyGamesFullAds: boolean = CRAZYGAMES_FULL_ADS
+): boolean {
+  if (target === 'poki') return true;
+  if (target === 'crazygames') return crazyGamesFullAds;
+  return false;
 }
 
 function runCrazyGamesAd(
@@ -320,6 +329,7 @@ export async function showMidgameAd(
 
   if (
     PORTAL_TARGET === 'crazygames' &&
+    CRAZYGAMES_FULL_ADS &&
     isCrazyGamesActive(window.CrazyGames?.SDK) &&
     typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function'
   ) {
@@ -360,6 +370,7 @@ export async function showRewardedAd(
 
   if (
     PORTAL_TARGET === 'crazygames' &&
+    CRAZYGAMES_FULL_ADS &&
     isCrazyGamesActive(window.CrazyGames?.SDK) &&
     typeof window.CrazyGames?.SDK?.ad?.requestAd === 'function'
   ) {
