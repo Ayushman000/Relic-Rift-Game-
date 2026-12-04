@@ -67,10 +67,13 @@ import {
   notifyLoadingFinished,
   PORTAL_REWARDED_DUST,
   PORTAL_REWARDED_SHARDS,
+  readPortalCloudJson,
   readStorageJson,
   showMidgameAd,
   showRewardedAd,
+  subscribePortalMuteSetting,
   supportsRewardedAds,
+  writePortalCloudJson,
   writeStorageJson,
 } from './services/portalSdk';
 import {
@@ -123,17 +126,10 @@ function createDefaultGuestProfile(): UserProfile {
   };
 }
 
-function loadSavedLocalVault(seed: ReturnType<typeof createPracticeSeedState>): SavedLocalVault {
-  const fallback: SavedLocalVault = {
-    profile: createDefaultGuestProfile(),
-    relics: seed.relics,
-    listings: seed.listings,
-    trades: seed.trades,
-    dailyRuns: seed.dailyRuns,
-    publicProfiles: seed.publicProfiles,
-  };
-
-  const saved = readStorageJson<Partial<SavedLocalVault>>(LOCAL_VAULT_STORAGE_KEY);
+function normalizeSavedLocalVault(
+  saved: Partial<SavedLocalVault> | null | undefined,
+  fallback: SavedLocalVault
+): SavedLocalVault | null {
   if (
     !saved ||
     !saved.profile ||
@@ -141,7 +137,7 @@ function loadSavedLocalVault(seed: ReturnType<typeof createPracticeSeedState>): 
     typeof saved.profile.maxUnlockedLevel !== 'number' ||
     !Array.isArray(saved.relics)
   ) {
-    return fallback;
+    return null;
   }
 
   return {
@@ -155,6 +151,20 @@ function loadSavedLocalVault(seed: ReturnType<typeof createPracticeSeedState>): 
         ? saved.publicProfiles
         : fallback.publicProfiles,
   };
+}
+
+function loadSavedLocalVault(seed: ReturnType<typeof createPracticeSeedState>): SavedLocalVault {
+  const fallback: SavedLocalVault = {
+    profile: createDefaultGuestProfile(),
+    relics: seed.relics,
+    listings: seed.listings,
+    trades: seed.trades,
+    dailyRuns: seed.dailyRuns,
+    publicProfiles: seed.publicProfiles,
+  };
+
+  const saved = readStorageJson<Partial<SavedLocalVault>>(LOCAL_VAULT_STORAGE_KEY);
+  return normalizeSavedLocalVault(saved, fallback) ?? fallback;
 }
 
 const INITIAL_HUD: HudSnapshot = {
@@ -240,6 +250,8 @@ function AppContent() {
   const [phase, setPhase] = useState<GamePhase>('title');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [muted, setMuted] = useState(false);
+  const [sdkMuted, setSdkMuted] = useState(false);
+  const [portalCloudReady, setPortalCloudReady] = useState(false);
   const [beaconContext, setBeaconContext] = useState<BeaconDecisionContext | null>(null);
   const [anomalyChoices, setAnomalyChoices] = useState<RiftAnomaly[] | null>(null);
   const [anomaliesLoading, setAnomaliesLoading] = useState(false);
@@ -286,26 +298,42 @@ function AppContent() {
   // Keep refs fresh so engine callbacks never tear down the canvas
   const userRef = useRef<User | null>(user);
   userRef.current = user;
-  const mutedRef = useRef<boolean>(muted);
-  mutedRef.current = muted;
+  const effectiveMuted = muted || sdkMuted;
+  const mutedRef = useRef<boolean>(effectiveMuted);
+  mutedRef.current = effectiveMuted;
+  const guestProfileRef = useRef<UserProfile>(guestProfile);
+  guestProfileRef.current = guestProfile;
+  const guestRelicsRef = useRef<RelicItem[]>(guestRelics);
+  guestRelicsRef.current = guestRelics;
   const hasCompletedRunRef = useRef<boolean>(false);
   const adInFlightRef = useRef<boolean>(false);
   const modalPausedRef = useRef<boolean>(false);
   modalPausedRef.current = vaultOpen || inspectOpen || levelsOpen;
 
-  // Persist local/portal progression safely across reloads (Incognito-safe)
+  useEffect(() => {
+    if (!adPlaying) {
+      riftAudio.setMuted(effectiveMuted);
+    }
+  }, [effectiveMuted, adPlaying]);
+
+  // Persist local/portal progression safely across reloads (localStorage + CrazyGames Data Module)
   useEffect(() => {
     if (isSignedIn) return;
-    writeStorageJson(LOCAL_VAULT_STORAGE_KEY, {
+    const payload: SavedLocalVault = {
       profile: guestProfile,
       relics: guestRelics,
       listings: guestListings,
       trades: guestTrades,
       dailyRuns: guestDailyRuns,
       publicProfiles: guestPublicProfiles,
-    });
+    };
+    writeStorageJson(LOCAL_VAULT_STORAGE_KEY, payload);
+    if (IS_PORTAL_BUILD && portalCloudReady) {
+      writePortalCloudJson(LOCAL_VAULT_STORAGE_KEY, payload);
+    }
   }, [
     isSignedIn,
+    portalCloudReady,
     guestProfile,
     guestRelics,
     guestListings,
@@ -314,13 +342,44 @@ function AppContent() {
     guestPublicProfiles,
   ]);
 
-  // Initialize portal SDK and signal initial load complete
+  // Initialize portal SDK, hydrate CrazyGames Data Module, and bind SDK mute setting
   useEffect(() => {
     if (!IS_PORTAL_BUILD) return;
+    let active = true;
+    let unsubMute = () => {};
     void initPortalSdk().then(() => {
+      if (!active) return;
+      const cloudRaw = readPortalCloudJson<Partial<SavedLocalVault>>(LOCAL_VAULT_STORAGE_KEY);
+      const cloudVault = normalizeSavedLocalVault(cloudRaw, initialLocalVault);
+      if (cloudVault) {
+        const localProf = guestProfileRef.current;
+        const cloudAhead =
+          cloudVault.profile.maxUnlockedLevel > localProf.maxUnlockedLevel ||
+          cloudVault.profile.totalRuns > localProf.totalRuns ||
+          cloudVault.profile.bestScore > localProf.bestScore ||
+          (localProf.totalRuns === 0 &&
+            localProf.maxUnlockedLevel === 1 &&
+            cloudVault.relics.length > guestRelicsRef.current.length);
+        if (cloudAhead) {
+          setGuestProfile(cloudVault.profile);
+          setGuestRelics(cloudVault.relics);
+          setGuestListings(cloudVault.listings);
+          setGuestTrades(cloudVault.trades);
+          setGuestDailyRuns(cloudVault.dailyRuns);
+          setGuestPublicProfiles(cloudVault.publicProfiles);
+        }
+      }
+      setPortalCloudReady(true);
+      unsubMute = subscribePortalMuteSetting((nextSdkMuted) => {
+        setSdkMuted(nextSdkMuted);
+      });
       notifyLoadingFinished();
     });
-  }, []);
+    return () => {
+      active = false;
+      unsubMute();
+    };
+  }, [initialLocalVault]);
 
   const isActivelyPlaying =
     phase === 'playing' &&
@@ -730,9 +789,7 @@ function AppContent() {
   };
 
   const handleToggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    riftAudio.setMuted(next);
+    setMuted((prev) => !prev);
   };
 
   // ===================== VAULT, FORGE, MARKET & TROPHY HANDLERS =====================
@@ -1172,7 +1229,7 @@ function AppContent() {
           portalMode={IS_PORTAL_BUILD}
           profile={activeProfile}
           bonuses={bonuses}
-          muted={muted}
+          muted={effectiveMuted}
           selectedLevel={selectedLevel}
           dailyDate={dailyDate}
           dailySeedCode={dailySeedCode}

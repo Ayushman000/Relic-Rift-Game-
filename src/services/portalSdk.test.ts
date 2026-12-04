@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
   notifyHappyTime,
   parsePortalTarget,
+  readPortalCloudJson,
   readStorageJson,
   showRewardedAd,
+  subscribePortalMuteSetting,
   supportsRewardedAds,
+  writePortalCloudJson,
   writeStorageJson,
 } from './portalSdk';
 
@@ -54,4 +57,38 @@ test('readStorageJson and writeStorageJson safely handle Incognito errors and in
 
   mem.set('broken', '{not-json');
   assert.equal(readStorageJson('broken', memoryStorage), null);
+});
+
+test('CrazyGames Data Module cloud save and muteAudio settings listener work safely', () => {
+  const cloudStore = new Map<string, string>();
+  let listener: ((settings: { muteAudio?: boolean }) => void) | undefined;
+  const mockSdk = {
+    environment: 'crazygames',
+    data: {
+      getItem: (k: string) => cloudStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        cloudStore.set(k, v);
+      },
+    },
+    game: {
+      settings: { muteAudio: true },
+      addSettingsChangeListener: (cb: (settings: { muteAudio?: boolean }) => void) => {
+        listener = cb;
+      },
+      removeSettingsChangeListener: () => {
+        listener = undefined;
+      },
+    },
+  };
+
+  assert.equal(writePortalCloudJson('vault', { level: 7 }, mockSdk), true);
+  assert.deepEqual(readPortalCloudJson<{ level: number }>('vault', mockSdk), { level: 7 });
+
+  const muteEvents: boolean[] = [];
+  const unsub = subscribePortalMuteSetting((m) => muteEvents.push(m), mockSdk);
+  assert.deepEqual(muteEvents, [true]);
+  (listener as ((settings: { muteAudio?: boolean }) => void) | undefined)?.({ muteAudio: false });
+  assert.deepEqual(muteEvents, [true, false]);
+  unsub();
+  assert.equal(listener, undefined);
 });

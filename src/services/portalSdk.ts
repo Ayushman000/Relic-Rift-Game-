@@ -15,15 +15,29 @@ interface CrazyGamesAdCallbacks {
   adError?: (error?: unknown, errorData?: unknown) => void;
 }
 
+export interface CrazyGamesSettings {
+  muteAudio?: boolean;
+  disableChat?: boolean;
+}
+
 interface CrazyGamesSdkApi {
   environment?: string;
   init?: () => Promise<void>;
+  data?: {
+    getItem?: (key: string) => string | null;
+    setItem?: (key: string, value: string) => void;
+    removeItem?: (key: string) => void;
+    clear?: () => void;
+  };
   game?: {
     loadingStart?: () => void;
     loadingStop?: () => void;
     gameplayStart?: () => void;
     gameplayStop?: () => void;
     happytime?: () => void;
+    settings?: CrazyGamesSettings;
+    addSettingsChangeListener?: (cb: (settings: CrazyGamesSettings) => void) => void;
+    removeSettingsChangeListener?: (cb: (settings: CrazyGamesSettings) => void) => void;
   };
   ad?: {
     requestAd?: (adType: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
@@ -162,6 +176,73 @@ export function notifyHappyTime(): void {
     }
   } catch {
     // Ignore SDK errors
+  }
+}
+
+/**
+ * Syncs CrazyGames SDK container mute setting (`muteAudio`) and subscribes to live changes.
+ */
+export function subscribePortalMuteSetting(
+  onMuteChange: (muted: boolean) => void,
+  sdkOverride?: CrazyGamesSdkApi
+): () => void {
+  const sdk = sdkOverride ?? (typeof window !== 'undefined' ? window.CrazyGames?.SDK : undefined);
+  if ((!sdkOverride && PORTAL_TARGET !== 'crazygames') || !isCrazyGamesActive(sdk)) {
+    return () => {};
+  }
+
+  try {
+    if (typeof sdk.game?.settings?.muteAudio === 'boolean') {
+      onMuteChange(sdk.game.settings.muteAudio);
+    }
+    const listener = (settings: CrazyGamesSettings) => {
+      if (typeof settings?.muteAudio === 'boolean') {
+        onMuteChange(settings.muteAudio);
+      }
+    };
+    sdk.game?.addSettingsChangeListener?.(listener);
+    return () => {
+      try {
+        sdk.game?.removeSettingsChangeListener?.(listener);
+      } catch {
+        // Ignore cleanup failures
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export function readPortalCloudJson<T>(key: string, sdkOverride?: CrazyGamesSdkApi): T | null {
+  const sdk = sdkOverride ?? (typeof window !== 'undefined' ? window.CrazyGames?.SDK : undefined);
+  if ((!sdkOverride && PORTAL_TARGET !== 'crazygames') || !isCrazyGamesActive(sdk)) {
+    return null;
+  }
+  try {
+    const raw = sdk.data?.getItem?.(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function writePortalCloudJson(
+  key: string,
+  value: unknown,
+  sdkOverride?: CrazyGamesSdkApi
+): boolean {
+  const sdk = sdkOverride ?? (typeof window !== 'undefined' ? window.CrazyGames?.SDK : undefined);
+  if ((!sdkOverride && PORTAL_TARGET !== 'crazygames') || !isCrazyGamesActive(sdk)) {
+    return false;
+  }
+  try {
+    const raw = JSON.stringify(value);
+    if (raw.length > 950_000) return false;
+    sdk.data?.setItem?.(key, raw);
+    return true;
+  } catch {
+    return false;
   }
 }
 
