@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  notifyHappyTime,
   parsePortalTarget,
   readStorageJson,
   showRewardedAd,
@@ -26,6 +27,7 @@ test('supportsRewardedAds enables rewarded breaks only on portals with rewarded 
 
 test('showRewardedAd resolves false outside portal browser environments', async () => {
   assert.equal(await showRewardedAd(), false);
+  assert.doesNotThrow(() => notifyHappyTime());
 });
 
 test('readStorageJson and writeStorageJson safely handle Incognito errors and invalid JSON', () => {

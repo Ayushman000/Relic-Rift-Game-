@@ -23,6 +23,7 @@ interface CrazyGamesSdkApi {
     loadingStop?: () => void;
     gameplayStart?: () => void;
     gameplayStop?: () => void;
+    happytime?: () => void;
   };
   ad?: {
     requestAd?: (adType: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
@@ -85,6 +86,9 @@ export function initPortalSdk(): Promise<void> {
         typeof window.CrazyGames?.SDK?.init === 'function'
       ) {
         await window.CrazyGames.SDK.init();
+        if (isCrazyGamesActive(window.CrazyGames?.SDK)) {
+          window.CrazyGames.SDK.game?.loadingStart?.();
+        }
       }
     } catch {
       // Adblock / offline / non-portal preview fallback
@@ -141,6 +145,20 @@ export function notifyGameplayStop(): void {
       window.PokiSDK?.gameplayStop?.();
     } else if (PORTAL_TARGET === 'crazygames' && isCrazyGamesActive(window.CrazyGames?.SDK)) {
       window.CrazyGames?.SDK?.game?.gameplayStop?.();
+    }
+  } catch {
+    // Ignore SDK errors
+  }
+}
+
+/**
+ * Triggers a platform celebration effect on major achievements (CrazyGames happytime).
+ */
+export function notifyHappyTime(): void {
+  if (!IS_PORTAL_BUILD || typeof window === 'undefined') return;
+  try {
+    if (PORTAL_TARGET === 'crazygames' && isCrazyGamesActive(window.CrazyGames?.SDK)) {
+      window.CrazyGames?.SDK?.game?.happytime?.();
     }
   } catch {
     // Ignore SDK errors

@@ -63,6 +63,7 @@ import {
   initPortalSdk,
   notifyGameplayStart,
   notifyGameplayStop,
+  notifyHappyTime,
   notifyLoadingFinished,
   PORTAL_REWARDED_DUST,
   PORTAL_REWARDED_SHARDS,
@@ -360,6 +361,15 @@ function AppContent() {
           Math.max(prevMaxBeforeRun, summary.highestClearedLevel + 1)
         );
         setSelectedLevel(nextUnlocked);
+      }
+
+      if (
+        IS_PORTAL_BUILD &&
+        summary.outcome === 'extracted' &&
+        ((summary.highestClearedLevel >= 10 && summary.highestClearedLevel % 10 === 0) ||
+          (summary.isNewBestScore && summary.score >= 1000))
+      ) {
+        notifyHappyTime();
       }
 
       const currentUser = userRef.current;
