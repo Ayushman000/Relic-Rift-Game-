@@ -122,15 +122,15 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none flex flex-col justify-between p-3 sm:p-4">
       {/* Top HUD Bar */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left: Vitality, Dash, Sets & Active Anomalies */}
-        <div className="flex flex-col gap-2 pointer-events-auto">
-          <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[#0B0F17]/90 border border-slate-700/70">
-            <div className="flex items-center gap-1" aria-label={`Health ${hud.hp} of ${hud.maxHp}`}>
+        <div className="order-1 flex flex-col gap-1.5 sm:gap-2 pointer-events-auto max-w-[calc(100%-5.75rem)] sm:max-w-none">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#0B0F17]/90 border border-slate-700/70">
+            <div className="flex items-center gap-0.5 sm:gap-1" aria-label={`Health ${hud.hp} of ${hud.maxHp}`}>
               {Array.from({ length: hud.maxHp }).map((_, idx) => (
                 <Heart
                   key={idx}
-                  className={`w-4 h-4 transition-transform ${
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform ${
                     idx < hud.hp
                       ? 'text-rose-500 fill-rose-500'
                       : 'text-slate-700 fill-slate-800/40'
@@ -142,13 +142,13 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             <span className="h-4 w-px bg-slate-700" />
 
             {/* Dash Charge */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <Zap
                 className={`w-3.5 h-3.5 ${
                   hud.dashCharge >= 0.99 ? 'text-sky-400' : 'text-slate-500'
                 }`}
               />
-              <div className="w-16 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="w-10 sm:w-16 h-2 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-sky-400 transition-all duration-75"
                   style={{ width: `${Math.round(hud.dashCharge * 100)}%` }}
@@ -200,9 +200,9 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
         </div>
 
         {/* Top-Center: Level, Wave, Difficulty Multiplier, Boss Bar & Dynamic Banner */}
-        <div className="flex flex-col items-center gap-2 max-w-xl w-full">
+        <div className="order-3 sm:order-2 flex flex-col items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:flex-1 sm:max-w-xl">
           <div
-            className="flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0B0F17]/90 border border-slate-700/70 font-mono text-xs tabular-nums"
+            className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-[#0B0F17]/90 border border-slate-700/70 font-mono text-[11px] sm:text-xs tabular-nums max-w-full"
             data-testid="hud-stage"
           >
             <span className="font-bold text-amber-400">
@@ -242,6 +242,14 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             )}
             <span className="text-slate-600">·</span>
             <span className="text-slate-400">{hud.enemiesRemaining} Left</span>
+            <span className="sm:hidden text-slate-600">·</span>
+            <span className="sm:hidden text-white font-bold">
+              {hud.score.toLocaleString()} pts
+            </span>
+            <span className="sm:hidden inline-flex items-center gap-1 text-amber-300 font-bold">
+              <ShardIcon className="w-3 h-3" />
+              {hud.runShards}
+            </span>
           </div>
 
           {hud.bossHpRatio !== null && (
@@ -277,7 +285,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
         </div>
 
         {/* Top-Right: Score, Shards, Satchel, Pause */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
           <div className="hidden sm:flex items-center gap-3 px-3 py-2 rounded-xl bg-[#0B0F17]/90 border border-slate-700/70 font-mono text-xs tabular-nums">
             <div className="text-right">
               <div className="text-slate-400 text-[10px] uppercase">Score</div>
