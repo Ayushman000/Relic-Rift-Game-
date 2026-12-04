@@ -43,10 +43,18 @@ export const PIXEL_FX_COLLECTION: Partial<Record<PixelFxKind, PixelFxSpriteAsset
  */
 export function resolvePixelFxAssetSrc(
   src: string,
-  baseUrl = import.meta.env ? import.meta.env.BASE_URL : '/'
+  baseUrl?: string
 ): string {
+  if (baseUrl === undefined && typeof window !== 'undefined') {
+    const inlineAssets = (
+      window as Window & { __RELIC_RIFT_INLINE_ASSETS__?: Record<string, string> }
+    ).__RELIC_RIFT_INLINE_ASSETS__;
+    const inlined = inlineAssets?.[src];
+    if (inlined) return inlined;
+  }
   if (!src.startsWith('/')) return src;
-  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const resolvedBase = baseUrl ?? (import.meta.env ? import.meta.env.BASE_URL : '/');
+  const normalizedBase = resolvedBase.endsWith('/') ? resolvedBase : `${resolvedBase}/`;
   return `${normalizedBase}${src.slice(1)}`;
 }
 

@@ -24,6 +24,31 @@ test('resolvePixelFxAssetSrc adapts leading slashes to Vite baseUrl', () => {
   );
 });
 
+test('resolvePixelFxAssetSrc prefers __RELIC_RIFT_INLINE_ASSETS__ when baseUrl is omitted', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    __RELIC_RIFT_INLINE_ASSETS__: {
+      '/assets/pixel_fx/victory.png': 'data:image/png;base64,inline-test',
+    },
+  };
+  try {
+    assert.equal(
+      resolvePixelFxAssetSrc('/assets/pixel_fx/victory.png'),
+      'data:image/png;base64,inline-test'
+    );
+    assert.equal(
+      resolvePixelFxAssetSrc('/assets/pixel_fx/victory.png', './'),
+      './assets/pixel_fx/victory.png'
+    );
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
 test('PIXEL_FX_COLLECTION registers the victory pixel sprite sheet from assets/pixel_fx', () => {
   const victory = PIXEL_FX_COLLECTION.victory;
   assert.ok(victory, 'Expected victory sprite asset in PIXEL_FX_COLLECTION');

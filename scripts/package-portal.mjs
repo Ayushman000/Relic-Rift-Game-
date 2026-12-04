@@ -29,6 +29,70 @@ function walkFiles(dir) {
   return { count, totalBytes };
 }
 
+function inlineSingleFilePortalBuild(outDir) {
+  const indexPath = path.join(outDir, 'index.html');
+  let html = fs.readFileSync(indexPath, 'utf8');
+
+  const cssMatches = [...html.matchAll(/<link\b[^>]*href=["']\.\/(assets\/[^"']+\.css)["'][^>]*>\s*/gi)];
+  for (const [fullTag, relPath] of cssMatches) {
+    const cssPath = path.join(outDir, relPath);
+    if (!fs.existsSync(cssPath)) {
+      throw new Error(`Missing stylesheet asset to inline: ${cssPath}`);
+    }
+    const css = fs.readFileSync(cssPath, 'utf8');
+    if (/<\/style/i.test(css)) {
+      throw new Error(`Stylesheet ${relPath} contains closing </style tag; refusing unsafe inline`);
+    }
+    html = html.replace(fullTag, () => `<style>\n${css}\n</style>\n`);
+  }
+
+  const inlineAssets = {};
+  const victoryPngPath = path.join(outDir, 'assets', 'pixel_fx', 'victory.png');
+  if (fs.existsSync(victoryPngPath)) {
+    inlineAssets['/assets/pixel_fx/victory.png'] =
+      `data:image/png;base64,${fs.readFileSync(victoryPngPath).toString('base64')}`;
+  }
+  const inlineAssetsScript = `    <script>\n      window.__RELIC_RIFT_INLINE_ASSETS__ = ${JSON.stringify(inlineAssets)};\n    </script>\n`;
+  if (!html.includes('</head>')) {
+    throw new Error(`Cannot inject inline asset map into ${indexPath}: missing </head>`);
+  }
+  html = html.replace('</head>', () => `${inlineAssetsScript}  </head>`);
+
+  const scriptMatches = [
+    ...html.matchAll(/<script\b[^>]*src=["']\.\/(assets\/[^"']+\.js)["'][^>]*>\s*<\/script>\s*/gi),
+  ];
+  if (scriptMatches.length === 0) {
+    throw new Error(`Expected at least one module script in ${indexPath} to inline`);
+  }
+
+  const inlineScripts = [];
+  for (const [fullTag, relPath] of scriptMatches) {
+    const jsPath = path.join(outDir, relPath);
+    if (!fs.existsSync(jsPath)) {
+      throw new Error(`Missing script asset to inline: ${jsPath}`);
+    }
+    const rawJs = fs.readFileSync(jsPath, 'utf8');
+    if (/<!--/.test(rawJs)) {
+      throw new Error(`Script ${relPath} contains HTML comment opener <!--; refusing unsafe inline`);
+    }
+    const safeJs = rawJs.replace(/(^|[^\\])<\/script/gi, (_, prefix) => `${prefix}<\\/script`);
+    html = html.replace(fullTag, () => '');
+    inlineScripts.push(`<script type="module">\n${safeJs}\n</script>`);
+  }
+
+  if (!html.includes('</body>')) {
+    throw new Error(`Cannot inject inline module script into ${indexPath}: missing </body>`);
+  }
+  html = html.replace('</body>', () => `    ${inlineScripts.join('\n    ')}\n  </body>`);
+
+  if (/(?:src|href)=["']\.?\/?assets\//.test(html)) {
+    throw new Error(`Single-file build ${indexPath} still references external assets/ path`);
+  }
+
+  fs.writeFileSync(indexPath, html, 'utf8');
+  fs.rmSync(path.join(outDir, 'assets'), { recursive: true, force: true });
+}
+
 function packageTarget(rootDir, target) {
   if (!VALID_TARGETS.has(target)) {
     throw new Error(`Invalid portal target "${target}". Expected one of: poki, crazygames, itch`);
@@ -53,6 +117,10 @@ function packageTarget(rootDir, target) {
   const indexPath = path.join(outDir, 'index.html');
   if (!fs.existsSync(indexPath)) {
     throw new Error(`Missing index.html in ${outDir}`);
+  }
+
+  if (target === 'crazygames') {
+    inlineSingleFilePortalBuild(outDir);
   }
 
   const html = fs.readFileSync(indexPath, 'utf8');
