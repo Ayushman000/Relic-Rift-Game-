@@ -12,7 +12,7 @@ import {
   validateForgeLorePayload,
   validateRiftAnomaliesPayload,
   verifyFirebaseIdToken,
-} from './serverSecurity';
+} from './serverSecurity.js';
 
 function toBase64Url(input: string | Buffer): string {
   return Buffer.from(input)

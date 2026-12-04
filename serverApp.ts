@@ -17,7 +17,7 @@ import {
   validateForgeLorePayload,
   validateRiftAnomaliesPayload,
   verifyFirebaseIdToken,
-} from './serverSecurity';
+} from './serverSecurity.js';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const GEMINI_TIMEOUT_MS = 15_000;
